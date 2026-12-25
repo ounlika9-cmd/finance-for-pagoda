@@ -1056,7 +1056,7 @@ export default function App() {
         const cers = activeYearState.ceremonies || {};
         const visibleIds = getVisibleCeremonyIds(cers);
         const resolvedCerId = visibleIds.includes(activeSubTab) ? activeSubTab : visibleIds[0];
-        if (resolvedCerId && !(resolvedCerId === 'kathin' && cers.kathin?.docMode === 'monk_requisites')) {
+        if (resolvedCerId) {
           return {
             kind: 'scan_donor',
             tone: 'scan',
@@ -1134,13 +1134,16 @@ export default function App() {
         };
       }
       const resolvedCerId = visibleIds.includes(activeSubTab) ? activeSubTab : visibleIds[0];
-      if (resolvedCerId === 'kathin' && cers.kathin?.docMode === 'monk_requisites') {
+      if (
+        (resolvedCerId === 'kathin' && cers.kathin?.docMode === 'expenses') ||
+        (resolvedCerId === 'khmer_new_year' && cers.khmer_new_year?.docMode === 'expenses')
+      ) {
         return {
           kind: 'add_row',
           tone: 'add',
           label: 'បន្ថែម',
           icon: <Plus size={24} strokeWidth={2.6} />,
-          title: 'បន្ថែមក្រឡោងបរិក្ខារព្រះសង្ឃថ្មី'
+          title: 'បន្ថែមខ្ទង់ចំណាយថ្មី'
         };
       }
       return {

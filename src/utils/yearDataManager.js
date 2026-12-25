@@ -2427,7 +2427,6 @@ export function sanitizeNewYearCeremonies(ceremonies, yr, { preserveUserDonors =
       } else {
         kt.docMode =
           kt.docMode === 'donor_list' ||
-          kt.docMode === 'monk_requisites' ||
           kt.docMode === 'expenses' ||
           kt.docMode === 'year_comparison'
             ? kt.docMode
@@ -3822,6 +3821,15 @@ function sumCeremonyExplicitExpenses(cerObj, shiftsOrGroupsKey = null) {
     riel += Number(ex?.amountRiel ?? ex?.expenseRiel) || 0;
     usd = roundUsd2(usd + (Number(ex?.amountUsd ?? ex?.expenseUsd) || 0));
   });
+  if (Array.isArray(cerObj.expenseItems) && cerObj.expenseItems.length > 0) {
+    cerObj.expenseItems.forEach((ex) => {
+      riel += Number(ex?.amountRiel) || 0;
+      usd = roundUsd2(usd + (Number(ex?.amountUsd) || 0));
+    });
+  } else if ((Number(cerObj.expenseRiel) || 0) > 0 || (Number(cerObj.expenseUsd) || 0) > 0) {
+    riel += Number(cerObj.expenseRiel) || 0;
+    usd = roundUsd2(usd + (Number(cerObj.expenseUsd) || 0));
+  }
   if (shiftsOrGroupsKey && cerObj[shiftsOrGroupsKey]) {
     Object.values(cerObj[shiftsOrGroupsKey]).forEach((bucket) => {
       (bucket?.donors || []).forEach((d) => {
@@ -3942,7 +3950,12 @@ export function buildAllCeremoniesComparisonCatalog(yearsArchive = {}, activeYea
         let expR = 0;
         let expU = 0;
         if (yr !== '2024' && knyRaw) {
-          if (knyRaw.expenseRiel !== undefined || knyRaw.expenseUsd !== undefined) {
+          if (Array.isArray(knyRaw.expenseItems) && knyRaw.expenseItems.length > 0) {
+            expR = knyRaw.expenseItems.reduce((s, ex) => s + (Number(ex?.amountRiel) || 0), 0);
+            expU = roundUsd2(
+              knyRaw.expenseItems.reduce((s, ex) => s + (Number(ex?.amountUsd) || 0), 0)
+            );
+          } else if (knyRaw.expenseRiel !== undefined || knyRaw.expenseUsd !== undefined) {
             expR = Number(knyRaw.expenseRiel) || 0;
             expU = roundUsd2(knyRaw.expenseUsd);
           } else {

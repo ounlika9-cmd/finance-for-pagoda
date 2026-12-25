@@ -570,10 +570,88 @@ export function buildDetailedSummary(
       entryType: 'expense'
     });
   });
-  const ktIncomeRiel =
+  const ktExpenseItems = Array.isArray(cer.kathin?.expenseItems) ? cer.kathin.expenseItems : [];
+  if (ktExpenseItems.length > 0) {
+    ktExpenseItems.forEach((ex, idx) => {
+      const expR = Number(ex.amountRiel) || 0;
+      const expU = Number(ex.amountUsd) || 0;
+      const noteParts = [
+        ex.unitPrice ? `តម្លៃរាយ ${ex.unitPrice}` : '',
+        ex.qty ? `ចំនួន ${ex.qty}` : '',
+        String(ex.note || '').trim()
+      ].filter(Boolean);
+      ktExpenseRiel += expR;
+      ktExpenseUsd = Number((ktExpenseUsd + expU).toFixed(2));
+      ktExpenseCount += 1;
+      allCeremonyRecords.push({
+        id: `${activeYear}::kt-exp-item::${idx}::${ex.id || ''}`,
+        ceremonyId: 'kathin',
+        ceremonyLabel: 'បុណ្យកឋិនទាន',
+        ceremonyIcon: '☸️',
+        ceremonyColor: '#0f766e',
+        groupLabel: 'ចំណាយបុណ្យកឋិនទាន',
+        name: String(ex.description || ex.name || '').trim() || '—',
+        note: noteParts.join(' • ') || 'ចំណាយ',
+        date: '',
+        riel: expR,
+        usd: expU,
+        incomeRiel: 0,
+        incomeUsd: 0,
+        expenseRiel: expR,
+        expenseUsd: expU,
+        entryType: 'expense'
+      });
+    });
+  } else if (
+    (cer.kathin?.expenses || []).length === 0 &&
+    ((Number(cer.kathin?.expenseRiel) || 0) > 0 || (Number(cer.kathin?.expenseUsd) || 0) > 0)
+  ) {
+    const expR = Number(cer.kathin.expenseRiel) || 0;
+    const expU = Number(cer.kathin.expenseUsd) || 0;
+    ktExpenseRiel += expR;
+    ktExpenseUsd = Number((ktExpenseUsd + expU).toFixed(2));
+    ktExpenseCount += 1;
+    allCeremonyRecords.push({
+      id: `${activeYear}::kt-exp-sum::0`,
+      ceremonyId: 'kathin',
+      ceremonyLabel: 'បុណ្យកឋិនទាន',
+      ceremonyIcon: '☸️',
+      ceremonyColor: '#0f766e',
+      groupLabel: 'ចំណាយបុណ្យកឋិនទាន',
+      name: String(cer.kathin.expenseNote || 'ចំណាយបុណ្យកឋិនទាន').trim(),
+      note: 'ចំណាយ',
+      date: '',
+      riel: expR,
+      usd: expU,
+      incomeRiel: 0,
+      incomeUsd: 0,
+      expenseRiel: expR,
+      expenseUsd: expU,
+      entryType: 'expense'
+    });
+  }
+
+  let ktIncomeRiel =
     ktSummaryIncomeRiel > 0 || ktSummaryIncomeUsd > 0 ? ktSummaryIncomeRiel : ktGroupIncomeRiel;
-  const ktIncomeUsd =
+  let ktIncomeUsd =
     ktSummaryIncomeRiel > 0 || ktSummaryIncomeUsd > 0 ? ktSummaryIncomeUsd : ktGroupIncomeUsd;
+  if (
+    String(activeYear) === '2025' &&
+    ktSummaryIncomeRiel === 79792400 &&
+    ktSummaryIncomeUsd === 2420 &&
+    Array.isArray(cer.kathin?.summary2025Sections) &&
+    cer.kathin.summary2025Sections.length > 0
+  ) {
+    ktIncomeRiel = cer.kathin.summary2025Sections.reduce(
+      (s, sec) => s + (Number(sec?.totalRiel) || 0),
+      0
+    );
+    ktIncomeUsd = Number(
+      cer.kathin.summary2025Sections
+        .reduce((s, sec) => s + (Number(sec?.totalUsd) || 0), 0)
+        .toFixed(2)
+    );
+  }
   const ktBalanceRiel = ktIncomeRiel - ktExpenseRiel;
   const ktBalanceUsd = Number((ktIncomeUsd - ktExpenseUsd).toFixed(2));
 
@@ -685,28 +763,57 @@ export function buildDetailedSummary(
 
     knyIncomeRiel = knyBelaIncR > 0 || knyBelaIncU > 0 ? knyBelaIncR : knyDayIncR;
     knyIncomeUsd = knyBelaIncR > 0 || knyBelaIncU > 0 ? knyBelaIncU : knyDayIncU;
-    knyExpenseRiel = Number(knyObj.expenseRiel) || 0;
-    knyExpenseUsd = Number((Number(knyObj.expenseUsd) || 0).toFixed(2));
-    if (knyExpenseRiel > 0 || knyExpenseUsd > 0) {
-      knyExpenseCount = 1;
-      allCeremonyRecords.push({
-        id: `${activeYear}::kny-exp::0`,
-        ceremonyId: 'khmer_new_year',
-        ceremonyLabel: 'បុណ្យចូលឆ្នាំខ្មែរ',
-        ceremonyIcon: '🌴',
-        ceremonyColor: '#d97706',
-        groupLabel: 'ចំណាយចូលឆ្នាំ',
-        name: String(knyObj.expenseNote || 'ចំណាយបុណ្យចូលឆ្នាំខ្មែរ').trim(),
-        note: 'ចំណាយ',
-        date: '',
-        riel: knyExpenseRiel,
-        usd: knyExpenseUsd,
-        incomeRiel: 0,
-        incomeUsd: 0,
-        expenseRiel: knyExpenseRiel,
-        expenseUsd: knyExpenseUsd,
-        entryType: 'expense'
+    const knyExpenseItems = Array.isArray(knyObj.expenseItems) ? knyObj.expenseItems : [];
+    if (knyExpenseItems.length > 0) {
+      knyExpenseItems.forEach((ex, idx) => {
+        const expR = Number(ex.amountRiel) || 0;
+        const expU = Number(ex.amountUsd) || 0;
+        knyExpenseRiel += expR;
+        knyExpenseUsd = Number((knyExpenseUsd + expU).toFixed(2));
+        knyExpenseCount += 1;
+        allCeremonyRecords.push({
+          id: `${activeYear}::kny-exp-item::${idx}::${ex.id || ''}`,
+          ceremonyId: 'khmer_new_year',
+          ceremonyLabel: 'បុណ្យចូលឆ្នាំខ្មែរ',
+          ceremonyIcon: '🌴',
+          ceremonyColor: '#d97706',
+          groupLabel: 'ចំណាយចូលឆ្នាំ',
+          name: String(ex.description || ex.name || '').trim() || '—',
+          note: String(ex.note || 'ចំណាយ').trim(),
+          date: '',
+          riel: expR,
+          usd: expU,
+          incomeRiel: 0,
+          incomeUsd: 0,
+          expenseRiel: expR,
+          expenseUsd: expU,
+          entryType: 'expense'
+        });
       });
+    } else {
+      knyExpenseRiel = Number(knyObj.expenseRiel) || 0;
+      knyExpenseUsd = Number((Number(knyObj.expenseUsd) || 0).toFixed(2));
+      if (knyExpenseRiel > 0 || knyExpenseUsd > 0) {
+        knyExpenseCount = 1;
+        allCeremonyRecords.push({
+          id: `${activeYear}::kny-exp::0`,
+          ceremonyId: 'khmer_new_year',
+          ceremonyLabel: 'បុណ្យចូលឆ្នាំខ្មែរ',
+          ceremonyIcon: '🌴',
+          ceremonyColor: '#d97706',
+          groupLabel: 'ចំណាយចូលឆ្នាំ',
+          name: String(knyObj.expenseNote || 'ចំណាយបុណ្យចូលឆ្នាំខ្មែរ').trim(),
+          note: 'ចំណាយ',
+          date: '',
+          riel: knyExpenseRiel,
+          usd: knyExpenseUsd,
+          incomeRiel: 0,
+          incomeUsd: 0,
+          expenseRiel: knyExpenseRiel,
+          expenseUsd: knyExpenseUsd,
+          entryType: 'expense'
+        });
+      }
     }
     knyGroupCount = Math.max(Object.keys(knyDays).length, 3);
     knyRecordCount = knyDonorCount > 0 ? knyDonorCount + knyExpenseCount : knyIncomeCount + knyExpenseCount;
@@ -831,7 +938,7 @@ export function buildDetailedSummary(
       isDeficit: ktBalanceRiel < 0 || (ktBalanceRiel === 0 && ktBalanceUsd < 0),
       totalRiel: ktIncomeRiel,
       totalUsd: ktIncomeUsd,
-      recordCount: ktDonorCount + (cer.kathin?.expenses?.length || 0),
+      recordCount: ktDonorCount + ktExpenseCount,
       groupCount: Object.keys(ktGroups).length,
       metaText: `${toKhmerDigits(ktDonorCount)} សប្បុរសជន`
     },

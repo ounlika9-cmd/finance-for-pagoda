@@ -5,7 +5,6 @@ import {
   ArrowUpRight,
   ClipboardList,
   Megaphone,
-  Package,
   Pencil,
   PlusCircle,
   TrendingUp,
@@ -65,7 +64,7 @@ function formatSignedUsd(val) {
 /**
  * Wat Khemavan (Boeng Snay) 4 Ceremonies — Pure Paper-First Full-Row Inline Editing (/mp)
  *  1. ភ្ជុំបិណ្ឌ (bela_summary, shift_donors, announcement_card, year_comparison)
- *  2. កឋិនទាន (summary_all, donor_list, monk_requisites)
+ *  2. កឋិនទាន (summary_all, donor_list, expenses, year_comparison)
  *  3. ចូលឆ្នាំខ្មែរ (A4 Landscape)
  *  4. ឆេងម៉េង (A4 Portrait)
  */
@@ -1762,7 +1761,10 @@ export default function CeremonyViews({
       donors: []
     };
     const rawDocMode = kt.docMode || 'summary_all';
-    const normalizedDocMode = rawDocMode === 'summary_2025' ? 'summary_all' : rawDocMode;
+    const normalizedDocMode =
+      rawDocMode === 'summary_2025' || rawDocMode === 'monk_requisites'
+        ? 'summary_all'
+        : rawDocMode;
     const docMode =
       normalizedDocMode === 'donor_list' && !activeGroupKey ? 'summary_all' : normalizedDocMode;
 
@@ -1903,26 +1905,6 @@ export default function CeremonyViews({
           item.qrUsd = parseLiveCommaNumber(draft.qrUsd, true);
           item.note = draft.note.trim();
         });
-      } else if (kind === 'kt_req') {
-        const cleanName = draft.name.trim();
-        const cleanQty = draft.qty.trim();
-        if (target.isNew && !cleanName && !cleanQty) {
-          setEditingRowState(null);
-          return false;
-        }
-        mutateAppState((d) => {
-          if (!Array.isArray(d.ceremonies.kathin.requisites)) {
-            d.ceremonies.kathin.requisites = [];
-          }
-          let req = d.ceremonies.kathin.requisites.find((x) => x.id === id);
-          if (!req && target.isNew) {
-            req = { id, name: '', qty: '' };
-            d.ceremonies.kathin.requisites.push(req);
-          }
-          if (!req) return;
-          req.name = cleanName;
-          req.qty = cleanQty;
-        });
       } else if (kind === 'kt_expense_item') {
         const cleanDesc = draft.description.trim();
         const cleanUnitPrice = String(draft.unitPrice || '').trim();
@@ -2022,21 +2004,6 @@ export default function CeremonyViews({
           qrRiel: donor.qrRiel ? String(donor.qrRiel) : '',
           qrUsd: donor.qrUsd ? String(donor.qrUsd) : '',
           note: donor.note || ''
-        }
-      });
-    };
-
-    const startKtReqEdit = (req, focusField) => {
-      if (isDocLocked) return;
-      if (editingRow?.kind === 'kt_req' && editingRow.id === req.id) return;
-      if (editingRow) commitKtRow(editingRow);
-      setEditingRow({
-        kind: 'kt_req',
-        id: req.id,
-        focusField,
-        draft: {
-          name: req.name || '',
-          qty: req.qty !== undefined && req.qty !== null ? String(req.qty) : ''
         }
       });
     };
@@ -2172,49 +2139,11 @@ export default function CeremonyViews({
       });
     };
 
-    const handleQuickAddKtReq = () => {
-      if (isDocLocked) return;
-      if (editingRow) commitKtRow(editingRow);
-      const newId = `req-${Date.now()}`;
-      if (isMobile) {
-        setEditingRow({
-          kind: 'kt_req',
-          id: newId,
-          isNew: true,
-          focusField: 'name',
-          draft: { name: '', qty: '' }
-        });
-        return;
-      }
-      mutateAppState((d) => {
-        if (!d.ceremonies.kathin.requisites) d.ceremonies.kathin.requisites = [];
-        d.ceremonies.kathin.requisites.push({ id: newId, name: '', qty: '' });
-      });
-      setEditingRow({
-        kind: 'kt_req',
-        id: newId,
-        focusField: 'name',
-        draft: { name: '', qty: '' }
-      });
-    };
-
-    const handleDeleteKtReq = (id) => {
-      if (isDocLocked) return;
-      if (editingRow?.kind === 'kt_req' && editingRow.id === id) setEditingRow(null);
-      mutateAppState((d) => {
-        d.ceremonies.kathin.requisites = (d.ceremonies.kathin.requisites || []).filter(
-          (x) => x.id !== id
-        );
-      });
-    };
-
-    const ktOrientation =
-      docMode === 'monk_requisites' || docMode === 'expenses' ? 'portrait' : 'landscape';
+    const ktOrientation = docMode === 'expenses' ? 'portrait' : 'landscape';
     const KATHIN_SUMMARY_VALUE = '__KATHIN_SUMMARY__';
     const KATHIN_EXPENSES_VALUE = '__KATHIN_EXPENSES__';
     const isKtSummaryScope =
       docMode === 'summary_all' ||
-      docMode === 'monk_requisites' ||
       docMode === 'expenses' ||
       docMode === 'year_comparison';
     const totalKtDonorsCount = allKtDonors.length;
@@ -2228,7 +2157,7 @@ export default function CeremonyViews({
 
     const ktRightEdgeTabs = (
       <div className="oa-paper-edge-stack">
-        {docMode === 'monk_requisites' ? (
+        {docMode === 'expenses' ? (
           <>
             <button
               type="button"
@@ -2241,58 +2170,6 @@ export default function CeremonyViews({
             >
               <span className="oa-edge-btn-icon" aria-hidden="true">↩️</span>
               <span className="oa-edge-btn-label">ត្រឡប់</span>
-            </button>
-            <button
-              type="button"
-              className="oa-paper-edge-toggle-btn oa-edge-mode-request"
-              onClick={(e) => {
-                e.stopPropagation();
-                switchKtDocMode('expenses');
-              }}
-              title="មើលបញ្ជីចំណាយក្នុងបុណ្យកឋិនទាន"
-            >
-              <span className="oa-edge-btn-icon" aria-hidden="true">💸</span>
-              <span className="oa-edge-btn-label">បញ្ជីចំណាយ</span>
-            </button>
-            <button
-              type="button"
-              className="oa-paper-edge-toggle-btn oa-edge-mode-eom"
-              onClick={(e) => {
-                e.stopPropagation();
-                switchKtDocMode('year_comparison');
-              }}
-              title="មើលរបាយការណ៍ប្រៀបធៀបកើន/ថយប្រចាំឆ្នាំ"
-            >
-              <span className="oa-edge-btn-icon" aria-hidden="true">📈</span>
-              <span className="oa-edge-btn-label">កើន/ថយ</span>
-            </button>
-          </>
-        ) : docMode === 'expenses' ? (
-          <>
-            <button
-              type="button"
-              className="oa-paper-edge-toggle-btn oa-edge-mode-back"
-              onClick={(e) => {
-                e.stopPropagation();
-                switchKtDocMode(ktRequisitesReturnMode || 'summary_all');
-              }}
-              title="ត្រឡប់ទៅបញ្ជីមុន"
-            >
-              <span className="oa-edge-btn-icon" aria-hidden="true">↩️</span>
-              <span className="oa-edge-btn-label">ត្រឡប់</span>
-            </button>
-            <button
-              type="button"
-              className="oa-paper-edge-toggle-btn oa-edge-mode-request"
-              onClick={(e) => {
-                e.stopPropagation();
-                setKtRequisitesReturnMode('summary_all');
-                switchKtDocMode('monk_requisites');
-              }}
-              title="បើកបញ្ជីបរិក្ខារព្រះសង្ឃ"
-            >
-              <span className="oa-edge-btn-icon" aria-hidden="true">🧺</span>
-              <span className="oa-edge-btn-label">បរិក្ខារព្រះសង្ឃ</span>
             </button>
             <button
               type="button"
@@ -2334,19 +2211,6 @@ export default function CeremonyViews({
               <span className="oa-edge-btn-icon" aria-hidden="true">💸</span>
               <span className="oa-edge-btn-label">បញ្ជីចំណាយ</span>
             </button>
-            <button
-              type="button"
-              className="oa-paper-edge-toggle-btn oa-edge-mode-request"
-              onClick={(e) => {
-                e.stopPropagation();
-                setKtRequisitesReturnMode('summary_all');
-                switchKtDocMode('monk_requisites');
-              }}
-              title="បើកបញ្ជីបរិក្ខារព្រះសង្ឃ"
-            >
-              <span className="oa-edge-btn-icon" aria-hidden="true">🧺</span>
-              <span className="oa-edge-btn-label">បរិក្ខារព្រះសង្ឃ</span>
-            </button>
           </>
         ) : (
           <>
@@ -2362,19 +2226,6 @@ export default function CeremonyViews({
             >
               <span className="oa-edge-btn-icon" aria-hidden="true">💸</span>
               <span className="oa-edge-btn-label">បញ្ជីចំណាយ</span>
-            </button>
-            <button
-              type="button"
-              className="oa-paper-edge-toggle-btn oa-edge-mode-request"
-              onClick={(e) => {
-                e.stopPropagation();
-                setKtRequisitesReturnMode(docMode);
-                switchKtDocMode('monk_requisites');
-              }}
-              title="បើកបញ្ជីបរិក្ខារព្រះសង្ឃ"
-            >
-              <span className="oa-edge-btn-icon" aria-hidden="true">🧺</span>
-              <span className="oa-edge-btn-label">បរិក្ខារព្រះសង្ឃ</span>
             </button>
             <button
               type="button"
@@ -2401,13 +2252,9 @@ export default function CeremonyViews({
       setShowAddKtGroupModal(true);
     };
 
-    // Mobile Smart Center Button: Add row in Monk Requisites / Expenses, create first group if none exist, or Scan donors
+    // Mobile Smart Center Button: Add row in Expenses, create first group if none exist, or Scan donors
     mobileCenterHandlerRef.current = () => {
       if (isHistoricalLocked) return;
-      if (docMode === 'monk_requisites') {
-        handleQuickAddKtReq();
-        return;
-      }
       if (docMode === 'expenses') {
         handleQuickAddKtExpenseItem();
         return;
@@ -2453,20 +2300,7 @@ export default function CeremonyViews({
               <span className="oa-edge-btn-plus" aria-hidden="true">+</span>
               <span className="oa-edge-btn-label">បន្ថែមចំណាយ</span>
             </button>
-          ) : (
-            <button
-              type="button"
-              className="oa-paper-edge-toggle-btn oa-edge-mode-add-row"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleQuickAddKtReq();
-              }}
-              title="បន្ថែមក្រឡោងបរិក្ខារថ្មី"
-            >
-              <span className="oa-edge-btn-plus" aria-hidden="true">+</span>
-              <span className="oa-edge-btn-label">បន្ថែមក្រឡោង</span>
-            </button>
-          )}
+          ) : null}
         </div>
       );
 
@@ -2715,12 +2549,10 @@ export default function CeremonyViews({
         ? `បញ្ជីសរុបបច្ច័យបុណ្យកឋិនទានសាមគ្គី ឆ្នាំ${activeYearKh}`
         : docMode === 'expenses'
           ? `របាយការណ៍ចំណាយក្នុងបុណ្យកឋិនទាន ឆ្នាំ${activeYearKh}`
-          : docMode === 'monk_requisites'
-            ? `របាយការណ៍ប្រាក់ចំណូលសរុប និងបរិក្ខារព្រះសង្ឃ បុណ្យកឋិនទាន ឆ្នាំ${activeYearKh}`
-            : docMode === 'year_comparison'
-              ? `របាយការណ៍ប្រៀបធៀបប្រាក់ចំណូលបុណ្យកឋិនទានសាមគ្គី (${ktCompYearAKh}-${ktCompYearBKh})`
-              : currentGroup.title?.trim() ||
-                `បញ្ជីសប្បុរសជនបុណ្យកឋិនទាន ${activeGroupKey} ឆ្នាំ${activeYearKh}`;
+          : docMode === 'year_comparison'
+            ? `របាយការណ៍ប្រៀបធៀបប្រាក់ចំណូលបុណ្យកឋិនទានសាមគ្គី (${ktCompYearAKh}-${ktCompYearBKh})`
+            : currentGroup.title?.trim() ||
+              `បញ្ជីសប្បុរសជនបុណ្យកឋិនទាន ${activeGroupKey} ឆ្នាំ${activeYearKh}`;
 
     const ktMobileSubModeBar = !isMobile ? null : (
       <div className="oa-m-seg-control" role="tablist" aria-label="ប្ដូរទម្រង់បុណ្យកឋិនទាន">
@@ -2731,7 +2563,7 @@ export default function CeremonyViews({
           className={`oa-m-seg-btn ${docMode === 'summary_all' || docMode === 'donor_list' ? 'oa-is-active' : ''}`}
           onClick={(e) => {
             e.stopPropagation();
-            if (docMode === 'monk_requisites' || docMode === 'year_comparison' || docMode === 'expenses') {
+            if (docMode === 'year_comparison' || docMode === 'expenses') {
               switchKtDocMode(ktRequisitesReturnMode || 'summary_all');
             }
           }}
@@ -2756,24 +2588,6 @@ export default function CeremonyViews({
         >
           <ArrowUpRight size={14} strokeWidth={2.2} />
           <span>ចំណាយ</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={docMode === 'monk_requisites'}
-          className={`oa-m-seg-btn ${docMode === 'monk_requisites' ? 'oa-is-active' : ''}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (docMode !== 'monk_requisites') {
-              if (docMode === 'summary_all' || docMode === 'donor_list') {
-                setKtRequisitesReturnMode(docMode);
-              }
-              switchKtDocMode('monk_requisites');
-            }
-          }}
-        >
-          <Package size={14} strokeWidth={2.2} />
-          <span>បរិក្ខារ</span>
         </button>
         <button
           type="button"
@@ -2820,7 +2634,81 @@ export default function CeremonyViews({
             leftIsMoulFirst={true}
           />
 
-          {docMode === 'summary_all' && (
+          {docMode === 'summary_all' &&
+            activeYear === '2025' &&
+            Array.isArray(kt.summary2025Sections) &&
+            kt.summary2025Sections.length > 0 &&
+            summaryTotals.totalRiel === 79792400 &&
+            summaryTotals.totalUsd === 2420 && (
+              <>
+                <h1 className="oa-a4-doc-title" style={{ marginTop: '2px' }}>
+                  បញ្ជីសរុបបច្ច័យបុណ្យកឋិនទានសាមគ្គី ថ្ងៃទី០១-០២ ខែវិច្ឆិកា ឆ្នាំ២០២៥
+                </h1>
+
+                <table className="oa-cer-table oa-cer-dense">
+                  <thead>
+                    <tr>
+                      <th>ផ្នែកបច្ច័យ</th>
+                      <th className="oa-col-inc-head">ថ្ងៃទី០១</th>
+                      <th className="oa-col-inc-head">ថ្ងៃទី០២</th>
+                      <th className="oa-col-bal-head">សរុបតាមផ្នែក</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {kt.summary2025Sections.map((s, idx) => (
+                      <tr key={idx}>
+                        <td style={{ fontWeight: 700 }}>{s.section}</td>
+                        <td className="oa-col-inc" style={{ textAlign: 'right' }}>
+                          <span className="oa-nowrap-chunk">{formatRiel(s.day1Riel)}</span> /{' '}
+                          <span className="oa-nowrap-chunk">{formatUsd(s.day1Usd)}</span>
+                        </td>
+                        <td className="oa-col-inc" style={{ textAlign: 'right' }}>
+                          <span className="oa-nowrap-chunk">{formatRiel(s.day2Riel)}</span> /{' '}
+                          <span className="oa-nowrap-chunk">{formatUsd(s.day2Usd)}</span>
+                        </td>
+                        <td className="oa-col-bal" style={{ textAlign: 'right', fontWeight: 700 }}>
+                          <span className="oa-nowrap-chunk">{formatRiel(s.totalRiel)}</span> /{' '}
+                          <span className="oa-nowrap-chunk">{formatUsd(s.totalUsd)}</span>
+                        </td>
+                      </tr>
+                    ))}
+                    {(() => {
+                      const secTotals = kt.summary2025Sections.reduce(
+                        (acc, s) => {
+                          acc.r += Number(s.totalRiel) || 0;
+                          acc.u = Number((acc.u + (Number(s.totalUsd) || 0)).toFixed(2));
+                          return acc;
+                        },
+                        { r: 0, u: 0 }
+                      );
+                      return (
+                        <tr>
+                          <td colSpan={3} style={{ textAlign: 'right', fontWeight: 700 }}>
+                            សរុបគ្រប់ផ្នែកទាំង {toKhmerDigits(kt.summary2025Sections.length || 3)}
+                          </td>
+                          <td className="oa-cer-num oa-col-bal-total" style={{ textAlign: 'right', fontWeight: 700 }}>
+                            {formatRiel(secTotals.r)} និង {formatUsd(secTotals.u)}
+                          </td>
+                        </tr>
+                      );
+                    })()}
+                  </tbody>
+                </table>
+
+                {kt.leaderNote && (
+                  <p style={{ fontWeight: 700, marginTop: '10px' }}>{kt.leaderNote}</p>
+                )}
+              </>
+            )}
+
+          {docMode === 'summary_all' &&
+            !(
+              activeYear === '2025' &&
+              Array.isArray(kt.summary2025Sections) &&
+              kt.summary2025Sections.length > 0 &&
+              summaryTotals.totalRiel === 79792400 &&
+              summaryTotals.totalUsd === 2420
+            ) && (
             <>
               <h1 className="oa-a4-doc-title" style={{ marginTop: '2px' }}>
                 បញ្ជីសរុបបច្ច័យបុណ្យកឋិនទានសាមគ្គី{' '}
@@ -3650,176 +3538,6 @@ export default function CeremonyViews({
             </>
           )}
 
-          {docMode === 'monk_requisites' && (
-            <>
-              <h1 className="oa-a4-doc-title" style={{ marginTop: '4px' }}>
-                របាយការណ៍ប្រាក់ចំណូលសរុប និងបរិក្ខារព្រះសង្ឃ
-                <br />
-                ក្នុងកម្មវិធីបុណ្យកឋិនទានសាមគ្គី វត្តខេមវ័ន (បឹងស្នាយ)
-              </h1>
-
-              <div style={{ fontWeight: 700, marginBottom: '4px' }}>
-                {activeYear === '2025'
-                  ? '១. ចំណូលគ្រប់ផ្នែក (ថ្ងៃទី០១-០២ ខែវិច្ឆិកា ឆ្នាំ២០២៥)'
-                  : `១. ចំណូលគ្រប់ផ្នែក (ឆ្នាំ${activeYearKh})`}
-              </div>
-              <table className="oa-cer-table oa-cer-dense">
-                <thead>
-                  <tr>
-                    <th>ផ្នែកបច្ច័យ</th>
-                    <th className="oa-col-inc-head">ថ្ងៃទី០១</th>
-                    <th className="oa-col-inc-head">ថ្ងៃទី០២</th>
-                    <th className="oa-col-bal-head">សរុបតាមផ្នែក</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(kt.summary2025Sections || []).map((s, idx) => (
-                    <tr key={idx}>
-                      <td style={{ fontWeight: 700 }}>{s.section}</td>
-                      <td className="oa-col-inc" style={{ textAlign: 'right' }}>
-                        <span className="oa-nowrap-chunk">{formatRiel(s.day1Riel)}</span> /{' '}
-                        <span className="oa-nowrap-chunk">{formatUsd(s.day1Usd)}</span>
-                      </td>
-                      <td className="oa-col-inc" style={{ textAlign: 'right' }}>
-                        <span className="oa-nowrap-chunk">{formatRiel(s.day2Riel)}</span> /{' '}
-                        <span className="oa-nowrap-chunk">{formatUsd(s.day2Usd)}</span>
-                      </td>
-                      <td className="oa-col-bal" style={{ textAlign: 'right', fontWeight: 700 }}>
-                        <span className="oa-nowrap-chunk">{formatRiel(s.totalRiel)}</span> /{' '}
-                        <span className="oa-nowrap-chunk">{formatUsd(s.totalUsd)}</span>
-                      </td>
-                    </tr>
-                  ))}
-                  {(() => {
-                    const secTotals = (kt.summary2025Sections || []).reduce(
-                      (acc, s) => {
-                        acc.r += Number(s.totalRiel) || 0;
-                        acc.u = Number((acc.u + (Number(s.totalUsd) || 0)).toFixed(2));
-                        return acc;
-                      },
-                      { r: 0, u: 0 }
-                    );
-                    return (
-                      <tr>
-                        <td colSpan={3} style={{ textAlign: 'right', fontWeight: 700 }}>
-                          សរុបគ្រប់ផ្នែកទាំង {toKhmerDigits((kt.summary2025Sections || []).length || 3)}
-                        </td>
-                        <td className="oa-cer-num oa-col-bal-total" style={{ textAlign: 'right', fontWeight: 700 }}>
-                          {formatRiel(secTotals.r)} និង {formatUsd(secTotals.u)}
-                        </td>
-                      </tr>
-                    );
-                  })()}
-                </tbody>
-              </table>
-
-              <p style={{ fontWeight: 700, marginTop: '10px' }}>
-                <InlinePaperCell
-                  value={kt.leaderNote}
-                  display={kt.leaderNote}
-                  disabled={isDocLocked}
-                  isMobile={isMobile}
-                  onCommit={(val) =>
-                    mutateAppState((d) => {
-                      d.ceremonies.kathin.leaderNote = val;
-                    })
-                  }
-                />
-              </p>
-
-              <div style={{ fontWeight: 700, marginTop: '12px', marginBottom: '4px' }}>
-                ២. បរិក្ខារព្រះសង្ឃ
-              </div>
-              <table className="oa-cer-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '56px' }}>ល.រ</th>
-                    <th>បរិយាយ</th>
-                    <th style={{ width: '150px' }}>ចំនួន</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(kt.requisites || []).map((req, idx) => {
-                    const isEditing =
-                      !isMobile && editingRow?.kind === 'kt_req' && editingRow.id === req.id;
-                    if (isEditing) {
-                      return (
-                        <tr
-                          key={req.id}
-                          className="oa-editing-active-row"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <td style={{ textAlign: 'center' }}>{toKhmerDigits(idx + 1)}</td>
-                          <td>
-                            <InlineTextInput
-                              value={editingRow.draft.name}
-                              placeholder="ឈ្មោះបរិក្ខារ..."
-                              autoFocus={editingRow.focusField === 'name'}
-                              onChange={(val) => updateRowDraft({ name: val })}
-                              onKeyDown={handleKtKeyDown}
-                            />
-                          </td>
-                          <td className="oa-row-action-cell">
-                            <InlineTextInput
-                              value={editingRow.draft.qty}
-                              align="center"
-                              placeholder="ចំនួន"
-                              autoFocus={editingRow.focusField === 'qty'}
-                              onChange={(val) => updateRowDraft({ qty: val })}
-                              onKeyDown={handleKtKeyDown}
-                            />
-                            {renderRowSaveCancel(
-                              () => commitKtRow(),
-                              () => handleDeleteKtReq(req.id)
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    }
-
-                    const isMobileSelected =
-                      isMobile && editingRow?.kind === 'kt_req' && editingRow.id === req.id;
-                    return (
-                      <tr
-                        key={req.id}
-                        className={`oa-editable-data-row ${isMobileSelected ? 'oa-m-row-selected' : ''}`.trim()}
-                      >
-                        <td style={{ textAlign: 'center' }}>{toKhmerDigits(idx + 1)}</td>
-                        <td
-                          className={!isHistoricalLocked ? 'oa-inline-editable-cell' : ''}
-                          style={{ fontWeight: 700 }}
-                          {...getCellTriggerProps(() => startKtReqEdit(req, 'name'))}
-                        >
-                          {req.name}
-                        </td>
-                        <td
-                          className={`oa-row-action-cell ${!isHistoricalLocked ? 'oa-inline-editable-cell' : ''}`}
-                          style={{ textAlign: 'center', fontWeight: 700 }}
-                          {...getCellTriggerProps(() => startKtReqEdit(req, 'qty'))}
-                        >
-                          <span>{toKhmerDigits(req.qty)}</span>
-                          {!isHistoricalLocked && (
-                            <button
-                              type="button"
-                              className="oa-row-delete-btn oa-no-print"
-                              title="លុបជួរនេះ"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteKtReq(req.id);
-                              }}
-                            >
-                              ×
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </>
-          )}
-
           {docMode === 'year_comparison' && (
             <>
               <h1 className="oa-a4-doc-title" style={{ marginTop: '2px' }}>
@@ -4068,68 +3786,6 @@ export default function CeremonyViews({
                   onChangeRaw={(raw) => updateRowDraft({ qrUsd: raw })}
                 />
               </div>
-            </MobileBottomSheetEditor>
-          );
-        })()}
-
-        {isMobile && editingRow?.kind === 'kt_req' && (() => {
-          const rows = kt.requisites || [];
-          const idx = rows.findIndex((it) => it.id === editingRow.id);
-          const prevItem = !editingRow.isNew && idx > 0 ? rows[idx - 1] : null;
-          const nextItem = !editingRow.isNew && idx >= 0 && idx < rows.length - 1 ? rows[idx + 1] : null;
-          return (
-            <MobileBottomSheetEditor
-              isOpen
-              activeKey={editingRow.id}
-              title={editingRow.isNew ? 'បន្ថែមបរិក្ខារព្រះសង្ឃ' : 'កែបរិក្ខារព្រះសង្ឃ'}
-              rowBadge={editingRow.isNew ? 'ជួរថ្មី' : idx >= 0 ? `ល.រ ${toKhmerDigits(idx + 1)}` : ''}
-              icon={
-                editingRow.isNew ? (
-                  <PlusCircle size={16} strokeWidth={2.2} />
-                ) : (
-                  <Pencil size={15} strokeWidth={2.2} />
-                )
-              }
-              onClose={cancelEditingRow}
-              onSave={() => commitKtRow()}
-              onPrev={
-                !editingRow.isNew
-                  ? () => prevItem && startKtReqEdit(prevItem, editingRow.focusField || 'name')
-                  : null
-              }
-              onNext={
-                !editingRow.isNew
-                  ? () => nextItem && startKtReqEdit(nextItem, editingRow.focusField || 'name')
-                  : null
-              }
-              hasPrev={Boolean(prevItem)}
-              hasNext={Boolean(nextItem)}
-              onSaveAndContinue={
-                editingRow.isNew
-                  ? () => {
-                      commitKtRow();
-                      setTimeout(() => handleQuickAddKtReq(), 0);
-                    }
-                  : null
-              }
-              onDelete={!editingRow.isNew ? () => handleDeleteKtReq(editingRow.id) : null}
-            >
-              <MobileSheetTextInput
-                label="ឈ្មោះបរិក្ខារ"
-                value={editingRow.draft.name}
-                placeholder="ឧ. ត្រៃចីវរ, បាត្រ, ឆ័ត្រ..."
-                autoFocus={editingRow.isNew || editingRow.focusField === 'name'}
-                onEnter={() => commitKtRow()}
-                onChange={(val) => updateRowDraft({ name: val })}
-              />
-              <MobileSheetTextInput
-                label="ចំនួន"
-                value={editingRow.draft.qty}
-                placeholder="ឧ. ១០ ត្រៃ"
-                autoFocus={!editingRow.isNew && editingRow.focusField === 'qty'}
-                onEnter={() => commitKtRow()}
-                onChange={(val) => updateRowDraft({ qty: val })}
-              />
             </MobileBottomSheetEditor>
           );
         })()}
