@@ -204,6 +204,35 @@ export default function BudgetViews({
     };
   }, []);
 
+  const isInlineRowEditing = Boolean(!isMobile && editingRow);
+  useEffect(() => {
+    if (!isInlineRowEditing) return undefined;
+    const onWindowKeyDown = (e) => {
+      if (e.isComposing) return;
+      if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      if (typeof document !== 'undefined' && document.querySelector('.oa-rpop-panel')) return;
+      const target = e.target;
+      if (target && typeof target.closest === 'function') {
+        if (
+          target.closest('textarea, [contenteditable="true"], .oa-modal-backdrop, .oa-qc-backdrop')
+        ) {
+          return;
+        }
+        if (e.key === 'Enter' && target.closest('.oa-row-cancel-btn')) return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        commitEditingRowRef.current?.();
+      } else {
+        editingRowRef.current = null;
+        setEditingRowState(null);
+      }
+    };
+    window.addEventListener('keydown', onWindowKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', onWindowKeyDown, { capture: true });
+  }, [isInlineRowEditing]);
+
   /**
    * Live 2-way real-time preview while typing Budget Request amountNumbers <-> amountWords
    * (zero Undo stack pollution until commit on Enter / Blur).
