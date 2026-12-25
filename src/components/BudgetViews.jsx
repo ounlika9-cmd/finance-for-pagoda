@@ -298,7 +298,6 @@ export default function BudgetViews({
   const eomDepositUsd = hasCustomBankDeposit
     ? Number(currentMonth.bankDepositUsd) || 0
     : monthTotals.incomeUsd;
-  const showReporterSignature = currentMonth.showReporterSignature !== false;
 
   const withdrawList = currentMonth.withdrawItems || [];
   const totalBankWithdrawRiel = withdrawList.reduce((s, x) => s + (Number(x.amountRiel) || 0), 0);
@@ -3138,15 +3137,7 @@ export default function BudgetViews({
                   <div className="oa-moul-heading" style={{ fontSize: '13px', marginTop: '3px' }}>
                     អ្នកធ្វើរបាយការណ៍
                   </div>
-                  <div className="oa-eom-signature-slot">
-                    {showReporterSignature && (
-                      <img
-                        src="/images/signature-reporter.png"
-                        alt="ហត្ថលេខាអ្នកធ្វើរបាយការណ៍"
-                        className="oa-eom-signature-img"
-                      />
-                    )}
-                  </div>
+                  <div className="oa-eom-signature-slot" />
                   <div className="oa-moul-heading oa-sig-name-shift-right" style={{ fontSize: '13px' }}>
                     <InlinePaperCell
                       value={reporterFullName}
