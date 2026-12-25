@@ -3239,6 +3239,72 @@ body {
   box-shadow: 0 0 0 2px rgba(156, 148, 250, 0.35);
 }
 
+#ocean-admin-app .oa-inline-desc-person-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+}
+
+#ocean-admin-app .oa-inline-person-slot {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+#ocean-admin-app .oa-inline-person-slot .oa-rpop-trigger-shell.oa-rpop-var-modal {
+  background: #f6f7fe !important;
+  color: #475569 !important;
+  border-color: #c7c3fc !important;
+  max-width: 132px;
+}
+
+#ocean-admin-app .oa-inline-person-slot .oa-rpop-trigger-shell.oa-rpop-var-modal.oa-qc-has-person {
+  background: linear-gradient(135deg, #eef0ff 0%, #e6f7f5 100%) !important;
+  color: #0d0a6e !important;
+  border-color: #7c74e6 !important;
+}
+
+#ocean-admin-app .oa-inline-person-slot .oa-rpop-trigger-shell.oa-rpop-var-modal .oa-rpop-trigger-btn {
+  padding: 2px 7px;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+#ocean-admin-app .oa-inline-person-slot .oa-qc-person-custom-wrap {
+  width: 114px;
+}
+
+#ocean-admin-app .oa-inline-person-slot .oa-qc-person-back-btn {
+  width: 21px;
+  height: 21px;
+  background: #f1f5f9;
+  color: #1e293b;
+  border-color: #cbd5e1;
+}
+
+#ocean-admin-app .oa-mbs-person-row {
+  display: flex;
+  align-items: center;
+}
+
+#ocean-admin-app .oa-mbs-person-row .oa-rpop-trigger-shell.oa-rpop-var-modal {
+  max-width: 100%;
+  width: 100%;
+}
+
+#ocean-admin-app .oa-mbs-person-row .oa-rpop-trigger-btn {
+  width: 100%;
+  justify-content: space-between;
+  padding: 8px 12px !important;
+  font-size: 14px !important;
+}
+
+#ocean-admin-app .oa-mbs-person-custom {
+  width: 100%;
+}
+
 /* Word-style True In-Place Inline Editing (0% layout shift for prose sentences) */
 .admin-a4-page-sheet .oa-inline-paper-editable {
   display: inline;

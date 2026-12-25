@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -55,6 +55,11 @@ import {
   getMonthIndexFromKey,
   getTodayDDMMYYYY
 } from '../utils/khmerCalendar';
+import {
+  buildHistoricalPersonIndex,
+  formatDescriptionWithPerson,
+  splitDescriptionAndPerson
+} from '../utils/smartEntryParser';
 import { registerInlineEditFlusher } from '../utils/inlineEditGuard';
 
 /**
@@ -290,6 +295,7 @@ export default function BudgetViews({
 
   const reporterFullName = incomeExpense.preparedBy || 'ភិក្ខុ យូ ផានិត';
   const reporterShortName = reporterFullName.replace(/^ភិក្ខុ\s+/, '');
+  const personHistoryIndex = useMemo(() => buildHistoricalPersonIndex(monthsData), [monthsData]);
 
   const hasCustomBankDeposit = Boolean(currentMonth.customBankDeposit);
   const eomDepositRiel = hasCustomBankDeposit
@@ -542,7 +548,7 @@ export default function BudgetViews({
           : expR > 0 || expU > 0
             ? 'expense'
             : draft.type || '';
-      const cleanDesc = draft.description.trim();
+      const cleanDesc = formatDescriptionWithPerson(draft.description, draft.person);
 
       if (target.isNew && !cleanDesc && !incR && !incU && !expR && !expU) {
         setEditingRowState(null);
@@ -733,6 +739,7 @@ export default function BudgetViews({
     if (isHistoricalLocked) return;
     if (editingRow && editingRow.kind === 'voucher' && editingRow.id === item.id) return;
     if (editingRow) commitEditingRow(editingRow);
+    const { baseDesc, person } = splitDescriptionAndPerson(item.description || '');
     setEditingRow({
       kind: 'voucher',
       id: item.id,
@@ -744,7 +751,9 @@ export default function BudgetViews({
           Number(activeYear) >= 2026
             ? autoMonthDates.closingDate || item.date || getTodayDDMMYYYY()
             : item.date || autoMonthDates.closingDate || getTodayDDMMYYYY(),
-        description: item.description || '',
+        description: baseDesc,
+        person,
+        customPersonMode: false,
         type: item.type || '',
         incomeRiel: item.incomeRiel ? String(item.incomeRiel) : '',
         incomeUsd: item.incomeUsd ? String(item.incomeUsd) : '',
@@ -840,6 +849,8 @@ export default function BudgetViews({
           voucherNoManual: false,
           date: defaultEntryDate,
           description: '',
+          person: '',
+          customPersonMode: false,
           type: 'expense',
           incomeRiel: '',
           incomeUsd: '',
@@ -876,6 +887,8 @@ export default function BudgetViews({
         voucherNoManual: false,
         date: defaultEntryDate,
         description: '',
+        person: '',
+        customPersonMode: false,
         type: '',
         incomeRiel: '',
         incomeUsd: '',
@@ -1617,6 +1630,76 @@ export default function BudgetViews({
             ? `របាយការណ៍ប្រៀបធៀបថវិកាចំណូល-ចំណាយប្រចាំឆ្នាំ (${annualCompYearAKh}-${annualCompYearBKh})`
             : `បញ្ជីចំណូល-ចំណាយសម្រាប់${monthFullTitle}`;
 
+    const renderPersonViaControl = (draft, isMobileSheet = false) => {
+      if (draft.customPersonMode) {
+        return (
+          <div
+            className={`oa-qc-person-custom-wrap ${isMobileSheet ? 'oa-mbs-person-custom' : ''}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <input
+              type="text"
+              className={
+                isMobileSheet
+                  ? 'oa-mbs-input oa-mbs-person-input'
+                  : 'oa-inline-paper-input oa-qc-person-custom-input oa-no-print'
+              }
+              placeholder="តាមរយៈ..."
+              value={draft.person || ''}
+              autoFocus
+              onChange={(e) => updateRowDraft({ person: e.target.value })}
+              onKeyDown={handleRowKeyDown}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+            />
+            <button
+              type="button"
+              className="oa-qc-person-back-btn oa-no-print"
+              onClick={(e) => {
+                e.stopPropagation();
+                updateRowDraft({ customPersonMode: false });
+              }}
+              title="ត្រឡប់ទៅបញ្ជីឈ្មោះ"
+            >
+              ▾
+            </button>
+          </div>
+        );
+      }
+
+      return (
+        <RoyalPopoverSelect
+          variant="modal"
+          tone={draft.person ? 'royal' : 'amber'}
+          columns={1}
+          menuWidth={240}
+          className={draft.person ? 'oa-qc-has-person' : ''}
+          value={draft.person || ''}
+          triggerIcon="👤"
+          triggerLabel={draft.person ? `តាមរយៈ ${draft.person}` : 'តាមរយៈ...'}
+          triggerTitle="អ្នកទទួលបន្ទុក / តាមរយៈ"
+          sectionLabel="ជ្រើសអ្នកទទួលបន្ទុក (តាមរយៈ)"
+          options={[
+            { value: '', icon: '—', label: 'គ្មាន' },
+            ...personHistoryIndex.allPersons.map((pName) => ({
+              value: pName,
+              icon: '👤',
+              label: pName,
+              hasData: true
+            }))
+          ]}
+          footerAction={{
+            icon: '✏️',
+            label: 'វាយឈ្មោះផ្សេង...',
+            onClick: () => updateRowDraft({ customPersonMode: true })
+          }}
+          onChange={(nextPerson) =>
+            updateRowDraft({ person: nextPerson, customPersonMode: false })
+          }
+        />
+      );
+    };
+
     const renderBudgetMobileSheet = () => {
       if (!isMobile || !editingRow) return null;
       const { kind, id, isNew, draft } = editingRow;
@@ -1745,6 +1828,11 @@ export default function BudgetViews({
                 }
               }}
             />
+
+            <div className="oa-mbs-field">
+              <span className="oa-mbs-label">តាមរយៈ (អ្នកទទួលបន្ទុក)</span>
+              <div className="oa-mbs-person-row">{renderPersonViaControl(draft, true)}</div>
+            </div>
 
             <div className="oa-mbs-grid-2">
               <MobileSheetMoneyInput
@@ -2268,27 +2356,36 @@ export default function BudgetViews({
                             />
                           </td>
                           <td>
-                            <InlineTextInput
-                              value={editingRow.draft.description}
-                              placeholder="វាយបរិយាយ..."
-                              autoFocus={editingRow.focusField === 'description'}
-                              onChange={(val) => {
-                                const nextPatch = { description: val };
-                                const autoAmt = findAutoFixedAmountRiel(val);
-                                if (
-                                  autoAmt > 0 &&
-                                  !parseLiveCommaNumber(editingRow.draft.expenseRiel, false) &&
-                                  !parseLiveCommaNumber(editingRow.draft.incomeRiel, false)
-                                ) {
-                                  nextPatch.expenseRiel = String(autoAmt);
-                                  nextPatch.type = 'expense';
-                                  updateVoucherDraftSmart(nextPatch);
-                                } else {
-                                  updateRowDraft(nextPatch);
-                                }
-                              }}
-                              onKeyDown={handleRowKeyDown}
-                            />
+                            <div
+                              className="oa-inline-desc-person-row"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <InlineTextInput
+                                value={editingRow.draft.description}
+                                placeholder="វាយបរិយាយ..."
+                                autoFocus={editingRow.focusField === 'description'}
+                                style={{ flex: 1, minWidth: '110px' }}
+                                onChange={(val) => {
+                                  const nextPatch = { description: val };
+                                  const autoAmt = findAutoFixedAmountRiel(val);
+                                  if (
+                                    autoAmt > 0 &&
+                                    !parseLiveCommaNumber(editingRow.draft.expenseRiel, false) &&
+                                    !parseLiveCommaNumber(editingRow.draft.incomeRiel, false)
+                                  ) {
+                                    nextPatch.expenseRiel = String(autoAmt);
+                                    nextPatch.type = 'expense';
+                                    updateVoucherDraftSmart(nextPatch);
+                                  } else {
+                                    updateRowDraft(nextPatch);
+                                  }
+                                }}
+                                onKeyDown={handleRowKeyDown}
+                              />
+                              <div className="oa-inline-person-slot oa-no-print">
+                                {renderPersonViaControl(editingRow.draft, false)}
+                              </div>
+                            </div>
                           </td>
                           <td className="oa-excel-num">
                             <InlineCommaInput
