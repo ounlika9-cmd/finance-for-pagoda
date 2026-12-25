@@ -1168,11 +1168,11 @@ body {
   user-select: none;
 }
 
-/* Shift centered chairman / reporter signature names 24px right (48px left padding on centered block = +24px visual shift across Screen, Print, PDF & Word) */
+/* Shift centered chairman / reporter signature names 38px right (76px left padding on centered block = +38px visual shift across Screen, Print, PDF & Word) */
 .printable-document .oa-sig-name-shift-right,
 .admin-a4-page-sheet .oa-sig-name-shift-right {
   box-sizing: border-box;
-  padding-left: 48px;
+  padding-left: 76px;
 }
 
 .oa-landscape.oa-excel-budget-sheet .oa-a4-doc-title {
