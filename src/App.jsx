@@ -471,6 +471,8 @@ export default function App() {
           Boolean(syncRes.snapshot.state.yearsArchive?.['2027']) &&
           !syncRes.snapshot.state._purged2027TestArchiveV2;
         const remoteNeedsVoucherDateSync = !syncRes.snapshot.state._vouchersAndEomDatesSyncedV1;
+        const remoteNeedsKny2026Donors =
+          !syncRes.snapshot.state.yearsArchive?.['2026']?.ceremonies?.khmer_new_year?._kny2026RealDonorsV1;
         const remoteTs = Date.parse(syncRes.snapshot.updatedAt || syncRes.snapshot.state.updatedAt || '') || 0;
         const localTs = Date.parse(appStateRef.current?.updatedAt || '') || 0;
         rememberRemoteSyncCursor(syncRes.snapshot.updatedAt || '');
@@ -487,13 +489,15 @@ export default function App() {
             isRemoteUpdateRef.current = false;
           }, 80);
 
-          if ((remoteHadStale2027 || remoteNeedsVoucherDateSync) && canAutoPersistPurge) {
+          if ((remoteHadStale2027 || remoteNeedsVoucherDateSync || remoteNeedsKny2026Donors) && canAutoPersistPurge) {
             const cleanPayload = { ...normalized, updatedAt: new Date().toISOString() };
             appStateRef.current = cleanPayload;
             persistAppStateSafely(cleanPayload);
             const repairReason = remoteHadStale2027
               ? 'លុបទិន្នន័យតេស្ដឆ្នាំ ២០២៧'
-              : 'តម្រៀបលេខសក្ខីបត្រ និងកាលបរិច្ឆេទចុងខែស្វ័យប្រវត្តិ';
+              : remoteNeedsKny2026Donors
+                ? 'បញ្ចូលបញ្ជីបច្ច័យកសាងបុណ្យចូលឆ្នាំ ២០២៦ (១៥២ នាក់)'
+                : 'តម្រៀបលេខសក្ខីបត្រ និងកាលបរិច្ឆេទចុងខែស្វ័យប្រវត្តិ';
             const purgePush = await pushCloudState(cleanPayload, repairReason);
             if (purgePush?.ok && purgePush.updatedAt) {
               rememberRemoteSyncCursor(purgePush.updatedAt);

@@ -1,5 +1,10 @@
 import { formatBudgetRequestAmount, toKhmerDigits } from './khmerUtils.js';
 import {
+  KNY_2026_DONORS_DAY_1,
+  KNY_2026_DONORS_DAY_2,
+  KNY_2026_DONORS_DAY_3
+} from '../data/kny2026Donors.js';
+import {
   KHMER_SOLAR_MONTHS,
   getDaysInGregorianMonth,
   getEndOfMonthKhmerDates,
@@ -219,6 +224,9 @@ function enrichExcel2026Parity(yearsArchive) {
         }
         if (!bundle.ceremonies._knyPchumBenModelV1) {
           upgradeKnyToPchumBenModel(bundle.ceremonies.khmer_new_year, yr);
+        }
+        if (yr === '2026' && !bundle.ceremonies.khmer_new_year._kny2026RealDonorsV1) {
+          hydrateKny2026RealDonors(bundle.ceremonies.khmer_new_year);
         }
       }
       if (Array.isArray(bundle.ceremonies.customList)) {
@@ -1928,17 +1936,22 @@ export function buildDefaultKnyYearData(yr, existingKny = null) {
     'ថ្ងៃទី ១': {
       label: 'ថ្ងៃទី ១',
       subtitle: `ថ្ងៃទី ១ (១៤ មេសា ${khYear})`,
-      donors: migratedFlatDonors
+      donors:
+        migratedFlatDonors.length > 0
+          ? migratedFlatDonors
+          : yearStr === '2026'
+            ? deepClone(KNY_2026_DONORS_DAY_1)
+            : []
     },
     'ថ្ងៃទី ២': {
       label: 'ថ្ងៃទី ២',
       subtitle: `ថ្ងៃទី ២ (១៥ មេសា ${khYear})`,
-      donors: []
+      donors: yearStr === '2026' ? deepClone(KNY_2026_DONORS_DAY_2) : []
     },
     'ថ្ងៃទី ៣': {
       label: 'ថ្ងៃទី ៣',
       subtitle: `ថ្ងៃទី ៣ (១៦ មេសា ${khYear})`,
-      donors: []
+      donors: yearStr === '2026' ? deepClone(KNY_2026_DONORS_DAY_3) : []
     }
   };
 
@@ -1989,7 +2002,7 @@ export function buildDefaultKnyYearData(yr, existingKny = null) {
         id: 'kny-2026-d1',
         dayLabel: 'ថ្ងៃទី ១',
         date: '១៤ មេសា ២០២៦',
-        kasangRiel: 0,
+        kasangRiel: 1150000,
         kasangUsd: 0,
         bangsukolRiel: 0,
         bangsukolUsd: 0,
@@ -2000,8 +2013,8 @@ export function buildDefaultKnyYearData(yr, existingKny = null) {
         id: 'kny-2026-d2',
         dayLabel: 'ថ្ងៃទី ២',
         date: '១៥ មេសា ២០២៦',
-        kasangRiel: 0,
-        kasangUsd: 0,
+        kasangRiel: 1787000,
+        kasangUsd: 51,
         bangsukolRiel: 0,
         bangsukolUsd: 0,
         phnomKhsachRiel: 0,
@@ -2011,24 +2024,12 @@ export function buildDefaultKnyYearData(yr, existingKny = null) {
         id: 'kny-2026-d3',
         dayLabel: 'ថ្ងៃទី ៣',
         date: '១៦ មេសា ២០២៦',
-        kasangRiel: 0,
+        kasangRiel: 1530000,
         kasangUsd: 0,
         bangsukolRiel: 0,
         bangsukolUsd: 0,
         phnomKhsachRiel: 0,
         phnomKhsachUsd: 0
-      },
-      {
-        id: 'kny-2026-sum',
-        dayLabel: 'សរុបកសាង ២០២៦',
-        date: '៣០ មេសា ២០២៦',
-        kasangRiel: 4467000,
-        kasangUsd: 51,
-        bangsukolRiel: 0,
-        bangsukolUsd: 0,
-        phnomKhsachRiel: 0,
-        phnomKhsachUsd: 0,
-        isCustomRow: true
       }
     ];
     expenseRiel = 669500;
@@ -2106,6 +2107,66 @@ export function buildDefaultKnyYearData(yr, existingKny = null) {
     expenseUsd,
     expenseNote
   };
+}
+
+/**
+ * One-time non-destructive hydration of verified 2026 Khmer New Year construction donors
+ * (152 donors across Days 1-3 = 4,467,000 ៛ + $51) into empty 2026 KNY daysData & belaRows.
+ */
+function hydrateKny2026RealDonors(kny) {
+  if (!kny || typeof kny !== 'object') return;
+  if (!kny.daysData || typeof kny.daysData !== 'object') {
+    const fresh = buildDefaultKnyYearData('2026', kny);
+    kny.daysData = fresh.daysData;
+    kny.belaRows = fresh.belaRows;
+  }
+
+  const day1 = kny.daysData['ថ្ងៃទី ១'];
+  const day2 = kny.daysData['ថ្ងៃទី ២'];
+  const day3 = kny.daysData['ថ្ងៃទី ៣'];
+  const existingCount =
+    (Array.isArray(day1?.donors) ? day1.donors.length : 0) +
+    (Array.isArray(day2?.donors) ? day2.donors.length : 0) +
+    (Array.isArray(day3?.donors) ? day3.donors.length : 0);
+
+  if (existingCount === 0) {
+    if (day1) day1.donors = deepClone(KNY_2026_DONORS_DAY_1);
+    if (day2) day2.donors = deepClone(KNY_2026_DONORS_DAY_2);
+    if (day3) day3.donors = deepClone(KNY_2026_DONORS_DAY_3);
+
+    const dayTargets = [
+      { id: 'kny-2026-d1', r: 1150000, u: 0 },
+      { id: 'kny-2026-d2', r: 1787000, u: 51 },
+      { id: 'kny-2026-d3', r: 1530000, u: 0 }
+    ];
+    if (Array.isArray(kny.belaRows)) {
+      dayTargets.forEach((tgt, idx) => {
+        const row = kny.belaRows.find((r) => r.id === tgt.id) || kny.belaRows[idx];
+        if (row) {
+          row.kasangRiel = tgt.r;
+          row.kasangUsd = tgt.u;
+        }
+      });
+      kny.belaRows = kny.belaRows.filter(
+        (r) =>
+          !(
+            r?.id === 'kny-2026-sum' &&
+            (Number(r.kasangRiel) || 0) === 0 &&
+            (Number(r.kasangUsd) || 0) === 0 &&
+            (Number(r.bangsukolRiel) || 0) === 0 &&
+            (Number(r.phnomKhsachRiel) || 0) === 0
+          )
+      );
+    }
+  }
+
+  if (!kny.lunarDate) {
+    kny.lunarDate = 'ថ្ងៃសុក្រ ១កើត ខែពិសាខ ឆ្នាំមមី អដ្ឋស័ក ព.ស.២៥៦៩';
+  }
+  if (!kny.solarDate) {
+    kny.solarDate = 'ខេមវ័ន, ថ្ងៃទី១៧ ខែមេសា ឆ្នាំ២០២៦';
+  }
+  kny._kny2026RealDonorsV1 = true;
 }
 
 /**
