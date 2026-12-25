@@ -478,6 +478,65 @@ export function orderMonthlyEntriesIncomeFirst(entries = []) {
   return changed ? next : entries;
 }
 
+/**
+ * Enforce sequential year-wide voucher numbering (1..N for income, 1..M for expense)
+ * and end-of-month dates across all months of 2026+ (while keeping openingDate at
+ * 01/MM/YYYY and preserving historical 2025 Excel data intact).
+ * Whenever an entry is added/edited/deleted in an earlier month (e.g. October),
+ * subsequent months (November, December, ...) re-number immediately without collisions.
+ */
+export function reconcileYearVouchersAndDates(incomeExpense, yearStr = '2026') {
+  if (!incomeExpense?.monthsData || Number(yearStr) < 2026) return false;
+  const yrNum = Number(yearStr) || 2026;
+  const orderedKeys = sortMonthKeysChronologically(incomeExpense.monthsData);
+  let incSeq = 0;
+  let expSeq = 0;
+  let anyChanged = false;
+
+  orderedKeys.forEach((mKey, idx) => {
+    const m = incomeExpense.monthsData[mKey];
+    if (!m) return;
+    const mIdx = Number(m.monthIndex) || getMonthIndexFromKey(mKey) || ((idx % 12) + 1);
+    const autoDates = getEndOfMonthKhmerDates(yrNum, mIdx);
+    if (!m.openingDate) {
+      m.openingDate = autoDates.openingDate;
+      anyChanged = true;
+    }
+    if (!Array.isArray(m.entries)) return;
+    const orderedEntries = orderMonthlyEntriesIncomeFirst(m.entries);
+    if (orderedEntries !== m.entries) {
+      m.entries = orderedEntries;
+      anyChanged = true;
+    }
+
+    m.entries.forEach((entry) => {
+      if (!entry || typeof entry !== 'object') return;
+      if (entry.date !== autoDates.closingDate) {
+        entry.date = autoDates.closingDate;
+        anyChanged = true;
+      }
+      const kind = classifyMonthlyLedgerEntry(entry);
+      if (kind === 'income') {
+        incSeq += 1;
+        const nextNo = String(incSeq);
+        if (entry.voucherNo !== nextNo) {
+          entry.voucherNo = nextNo;
+          anyChanged = true;
+        }
+      } else if (kind === 'expense') {
+        expSeq += 1;
+        const nextNo = String(expSeq);
+        if (entry.voucherNo !== nextNo) {
+          entry.voucherNo = nextNo;
+          anyChanged = true;
+        }
+      }
+    });
+  });
+
+  return anyChanged;
+}
+
 function normalizeMonthsDataOrder(yearsArchive) {
   if (!yearsArchive || typeof yearsArchive !== 'object') return;
   Object.values(yearsArchive).forEach((bundle) => {
@@ -1553,6 +1612,12 @@ export function ensureMultiYearState(rawState) {
       rechainOpeningBalances2026Plus(normalized.yearsArchive);
       cascadeCrossYearOpeningBalances(normalized.yearsArchive, '2026');
       ensureAdminLettersRecords(normalized.yearsArchive);
+      Object.entries(normalized.yearsArchive).forEach(([yr, bundle]) => {
+        if (bundle?.incomeExpense && Number(yr) >= 2026) {
+          reconcileYearVouchersAndDates(bundle.incomeExpense, yr);
+        }
+      });
+      normalized._vouchersAndEomDatesSyncedV1 = true;
       normalizeMonthsDataOrder(normalized.yearsArchive);
       return normalized;
     }
@@ -2528,13 +2593,12 @@ export function getAutoTransferTargetMonth(yearStr = '2026', nowDate = new Date(
   const monthIndex = nowDate.getMonth() + 1; // 1..12
   const monthKey = makeMonthKey(monthIndex, yr);
   const shortMonthName = KHMER_SOLAR_MONTHS[monthIndex - 1] || 'មករា';
-  const dd = String(nowDate.getDate()).padStart(2, '0');
-  const mm = String(monthIndex).padStart(2, '0');
+  const { closingDate } = getEndOfMonthKhmerDates(Number(yr) || nowDate.getFullYear(), monthIndex);
   return {
     monthIndex,
     monthKey,
     shortMonthName,
-    dateStr: `${dd}/${mm}/${yr}`
+    dateStr: closingDate
   };
 }
 

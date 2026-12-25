@@ -323,18 +323,30 @@ export default function BudgetViews({
   // ==========================================================================
   const getNextVoucherNo = (entries, type) => {
     let maxNo = 0;
-    (entries || []).forEach((item) => {
-      if (!String(item.voucherNo || '').trim()) return;
-      const itemIsExp =
-        item.type === 'expense' ||
-        (!Number(item.incomeRiel) &&
-          !Number(item.incomeUsd) &&
-          (Number(item.expenseRiel) > 0 || Number(item.expenseUsd) > 0));
-      if ((type === 'expense' && itemIsExp) || (type === 'income' && !itemIsExp)) {
-        const parsed = parseInt(String(item.voucherNo || '').replace(/\D/g, ''), 10);
-        if (Number.isFinite(parsed) && parsed > maxNo) maxNo = parsed;
-      }
-    });
+    const scanEntries = (list = []) => {
+      (list || []).forEach((item) => {
+        if (!String(item?.voucherNo || '').trim()) return;
+        const itemIsExp =
+          item.type === 'expense' ||
+          (!Number(item.incomeRiel) &&
+            !Number(item.incomeUsd) &&
+            (Number(item.expenseRiel) > 0 || Number(item.expenseUsd) > 0));
+        if ((type === 'expense' && itemIsExp) || (type === 'income' && !itemIsExp)) {
+          const parsed = parseInt(String(item.voucherNo || '').replace(/\D/g, ''), 10);
+          if (Number.isFinite(parsed) && parsed > maxNo) maxNo = parsed;
+        }
+      });
+    };
+
+    if (Number(activeYear) >= 2026) {
+      Object.entries(monthsData || {}).forEach(([k, m], idx) => {
+        const mIdx = Number(m?.monthIndex) || getMonthIndexFromKey(k) || idx + 1;
+        if (mIdx < activeMonthIdx) {
+          scanEntries(m?.entries);
+        }
+      });
+    }
+    scanEntries(entries);
     return maxNo > 0 ? String(maxNo + 1) : '1';
   };
 
@@ -543,11 +555,12 @@ export default function BudgetViews({
         if (!m) return;
         if (!Array.isArray(m.entries)) m.entries = [];
         let item = m.entries.find((x) => x.id === id);
+        const defaultEntryDate = autoMonthDates.closingDate || getTodayDDMMYYYY();
         if (!item && target.isNew) {
           item = {
             id,
             voucherNo: '',
-            date: draft.date.trim() || getTodayDDMMYYYY(),
+            date: Number(activeYear) >= 2026 ? defaultEntryDate : draft.date.trim() || defaultEntryDate,
             description: '',
             type: '',
             incomeRiel: 0,
@@ -571,7 +584,7 @@ export default function BudgetViews({
           finalVoucherNo = getNextVoucherNo(otherEntries, resolvedType || 'expense');
         }
         item.voucherNo = finalVoucherNo;
-        item.date = draft.date.trim() || getTodayDDMMYYYY();
+        item.date = Number(activeYear) >= 2026 ? defaultEntryDate : draft.date.trim() || defaultEntryDate;
         item.description = cleanDesc;
         item.type = resolvedType;
         item.incomeRiel = incR;
@@ -728,7 +741,10 @@ export default function BudgetViews({
       draft: {
         voucherNo: item.voucherNo || '',
         voucherNoManual: Boolean(String(item.voucherNo || '').trim()),
-        date: item.date || getTodayDDMMYYYY(),
+        date:
+          Number(activeYear) >= 2026
+            ? autoMonthDates.closingDate || item.date || getTodayDDMMYYYY()
+            : item.date || autoMonthDates.closingDate || getTodayDDMMYYYY(),
         description: item.description || '',
         type: item.type || '',
         incomeRiel: item.incomeRiel ? String(item.incomeRiel) : '',
@@ -811,7 +827,7 @@ export default function BudgetViews({
     if (isHistoricalLocked) return;
     if (editingRow) commitEditingRow(editingRow);
     const newId = `v-${Date.now()}`;
-    const todayStr = getTodayDDMMYYYY();
+    const defaultEntryDate = autoMonthDates.closingDate || getTodayDDMMYYYY();
 
     // Mobile (/m): Open clean Bottom Sheet without pushing an empty ghost row until Save
     if (isMobile) {
@@ -823,7 +839,7 @@ export default function BudgetViews({
         draft: {
           voucherNo: '',
           voucherNoManual: false,
-          date: todayStr,
+          date: defaultEntryDate,
           description: '',
           type: 'expense',
           incomeRiel: '',
@@ -838,7 +854,7 @@ export default function BudgetViews({
     const newEntry = {
       id: newId,
       voucherNo: '',
-      date: todayStr,
+      date: defaultEntryDate,
       description: '',
       type: '',
       incomeRiel: 0,
@@ -859,7 +875,7 @@ export default function BudgetViews({
       draft: {
         voucherNo: '',
         voucherNoManual: false,
-        date: todayStr,
+        date: defaultEntryDate,
         description: '',
         type: '',
         incomeRiel: '',
@@ -1016,7 +1032,10 @@ export default function BudgetViews({
         const isInc = it.type === 'income';
         const riel = Number(it.riel) || 0;
         const usd = Number(it.usd) || 0;
-        const dateStr = it.date || getTodayDDMMYYYY();
+        const dateStr =
+          Number(activeYear) >= 2026
+            ? autoMonthDates.closingDate || getTodayDDMMYYYY()
+            : it.date || autoMonthDates.closingDate || getTodayDDMMYYYY();
 
         // Smart merge: if an untouched 0-amount recurring row with same description exists, fill it in-place
         const emptyRecurringEntry = m.entries.find(
@@ -1778,7 +1797,7 @@ export default function BudgetViews({
               <MobileSheetTextInput
                 label="ថ្ងៃ.ខែ.ឆ្នាំ"
                 value={draft.date}
-                placeholder={getTodayDDMMYYYY()}
+                placeholder={autoMonthDates.closingDate || getTodayDDMMYYYY()}
                 autoFocus={!isNew && editingRow.focusField === 'date'}
                 onEnter={() => commitEditingRow()}
                 onChange={(val) => updateRowDraft({ date: val })}
@@ -2243,7 +2262,7 @@ export default function BudgetViews({
                             <InlineTextInput
                               value={editingRow.draft.date}
                               align="center"
-                              placeholder={getTodayDDMMYYYY()}
+                              placeholder={autoMonthDates.closingDate || getTodayDDMMYYYY()}
                               autoFocus={editingRow.focusField === 'date'}
                               onChange={(val) => updateRowDraft({ date: val })}
                               onKeyDown={handleRowKeyDown}

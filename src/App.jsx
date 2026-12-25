@@ -72,6 +72,7 @@ import {
   getSeasonalCeremonyId,
   getVisibleCeremonyIds,
   reconcileMonthCascadeAfterMutation,
+  reconcileYearVouchersAndDates,
   resolveCurrentCalendarMonthKey,
   snapshotMonthsBalances
 } from './utils/yearDataManager';
@@ -469,6 +470,7 @@ export default function App() {
         const remoteHadStale2027 =
           Boolean(syncRes.snapshot.state.yearsArchive?.['2027']) &&
           !syncRes.snapshot.state._purged2027TestArchiveV2;
+        const remoteNeedsVoucherDateSync = !syncRes.snapshot.state._vouchersAndEomDatesSyncedV1;
         const remoteTs = Date.parse(syncRes.snapshot.updatedAt || syncRes.snapshot.state.updatedAt || '') || 0;
         const localTs = Date.parse(appStateRef.current?.updatedAt || '') || 0;
         rememberRemoteSyncCursor(syncRes.snapshot.updatedAt || '');
@@ -485,11 +487,14 @@ export default function App() {
             isRemoteUpdateRef.current = false;
           }, 80);
 
-          if (remoteHadStale2027 && canAutoPersistPurge) {
+          if ((remoteHadStale2027 || remoteNeedsVoucherDateSync) && canAutoPersistPurge) {
             const cleanPayload = { ...normalized, updatedAt: new Date().toISOString() };
             appStateRef.current = cleanPayload;
             persistAppStateSafely(cleanPayload);
-            const purgePush = await pushCloudState(cleanPayload, 'លុបទិន្នន័យតេស្ដឆ្នាំ ២០២៧');
+            const repairReason = remoteHadStale2027
+              ? 'លុបទិន្នន័យតេស្ដឆ្នាំ ២០២៧'
+              : 'តម្រៀបលេខសក្ខីបត្រ និងកាលបរិច្ឆេទចុងខែស្វ័យប្រវត្តិ';
+            const purgePush = await pushCloudState(cleanPayload, repairReason);
             if (purgePush?.ok && purgePush.updatedAt) {
               rememberRemoteSyncCursor(purgePush.updatedAt);
             }
@@ -623,6 +628,7 @@ export default function App() {
         yearDraft.incomeExpense,
         yr
       );
+      reconcileYearVouchersAndDates(yearDraft.incomeExpense, yr);
       if (
         yearDraft.incomeExpense?.activeMonthKey !== prevMonthKey ||
         yearDraft.incomeExpense?.viewSubMode !== prevSubMode
