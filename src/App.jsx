@@ -11,6 +11,7 @@ import {
   Moon,
   Plus,
   Redo2,
+  RefreshCw,
   ScanLine,
   Shield,
   Sun,
@@ -172,6 +173,7 @@ export default function App() {
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [accountModalState, setAccountModalState] = useState({ open: false, tab: 'account' });
   const [cloudSyncStatus, setCloudSyncStatus] = useState('');
+  const [isRefreshingApp, setIsRefreshingApp] = useState(false);
   const authUserRef = useRef(authUser);
   authUserRef.current = authUser;
   const cloudSyncTimerRef = useRef(null);
@@ -1213,6 +1215,50 @@ export default function App() {
     showBackupToast('success', '🚪 បានចាកចេញពីគណនី — ប្ដូរទៅរបៀបមើលធម្មតា (Read-Only)');
   };
 
+  /**
+   * In-app Refresh (essential for standalone PWA on Mobile & PC without browser toolbar):
+   * Flushes any focused inline edit & queued cloud push first, checks Service Worker for
+   * new deployments, and reloads the page to pull fresh code + latest Supabase Cloud state.
+   */
+  const handleAppRefresh = async () => {
+    if (isRefreshingApp) return;
+    flushAllInlineEdits();
+    setIsRefreshingApp(true);
+
+    try {
+      if (cloudSyncTimerRef.current) {
+        window.clearTimeout(cloudSyncTimerRef.current);
+        cloudSyncTimerRef.current = null;
+        const activeUser = authUserRef.current;
+        if (activeUser && ['owner', 'admin', 'assistant'].includes(activeUser.role)) {
+          const pushed = await pushCloudState(appStateRef.current, 'រក្សាទុកមុន Refresh').catch(
+            () => null
+          );
+          if (pushed?.ok && pushed.updatedAt) {
+            rememberRemoteSyncCursor(pushed.updatedAt);
+          }
+        }
+      }
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        showBackupToast('error', '⚠️ គ្មានសេវាអ៊ីនធឺណិត — មិនអាចផ្ទុកកំណែថ្មីពី Server បានទេ');
+        setIsRefreshingApp(false);
+        return;
+      }
+
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration().catch(() => null);
+        if (reg) {
+          await reg.update().catch(() => {});
+        }
+      }
+    } catch {
+      // Fall through to reload even if SW check fails
+    }
+
+    window.location.reload();
+  };
+
   // Strict RBAC Effective States passed into views:
   // - Full-Doc views (Budget, Admin Letters, Statistics) are LOCKED for both Viewers & Assistants!
   // - CeremonyViews is LOCKED for Viewers, Donor-Only for Assistants, Full-Access for Admin/Owner!
@@ -1405,6 +1451,20 @@ export default function App() {
               <button
                 type="button"
                 className="oa-m-icon-btn"
+                onClick={handleAppRefresh}
+                disabled={isRefreshingApp}
+                aria-label="ផ្ទុកកម្មវិធីឡើងវិញ"
+                title="Refresh ទិន្នន័យ និងកំណែថ្មី"
+              >
+                <RefreshCw
+                  size={16}
+                  strokeWidth={2.2}
+                  className={isRefreshingApp ? 'oa-refresh-spinning' : undefined}
+                />
+              </button>
+              <button
+                type="button"
+                className="oa-m-icon-btn"
                 onClick={() =>
                   setThemeMode((prev) => (prev === 'light' ? 'eyecare' : 'light'))
                 }
@@ -1511,6 +1571,21 @@ export default function App() {
                   <Download size={15} strokeWidth={2.3} />
                 </button>
               )}
+
+              <button
+                type="button"
+                className="oa-util-btn oa-util-icon-btn"
+                onClick={handleAppRefresh}
+                disabled={isRefreshingApp}
+                aria-label="ផ្ទុកកម្មវិធីឡើងវិញ"
+                title="Refresh ទិន្នន័យ និងកំណែថ្មី"
+              >
+                <RefreshCw
+                  size={15}
+                  strokeWidth={2.2}
+                  className={isRefreshingApp ? 'oa-refresh-spinning' : undefined}
+                />
+              </button>
 
               <button
                 type="button"

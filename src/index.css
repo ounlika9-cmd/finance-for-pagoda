@@ -363,6 +363,19 @@ body {
   padding: 6px 9px;
 }
 
+@keyframes oa-refresh-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+#ocean-admin-app .oa-refresh-spinning {
+  animation: oa-refresh-spin 0.8s linear infinite;
+}
+
 /* Tier 2: Crisp White / Lavender Sub-Bar */
 .oa-sub-nav-bar {
   background: var(--oa-subbar-bg);
