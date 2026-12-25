@@ -474,6 +474,8 @@ export default function App() {
         const remoteNeedsKny2026Donors =
           !syncRes.snapshot.state.yearsArchive?.['2026']?.ceremonies?.khmer_new_year?._kny2026RealDonorsV1 ||
           !syncRes.snapshot.state.yearsArchive?.['2026']?.ceremonies?.khmer_new_year?._kny2026ExpenseItemsV1;
+        const remoteNeedsKathin2026Expenses =
+          !syncRes.snapshot.state.yearsArchive?.['2026']?.ceremonies?.kathin?._kathin2026ExpenseItemsV1;
         const remoteTs = Date.parse(syncRes.snapshot.updatedAt || syncRes.snapshot.state.updatedAt || '') || 0;
         const localTs = Date.parse(appStateRef.current?.updatedAt || '') || 0;
         rememberRemoteSyncCursor(syncRes.snapshot.updatedAt || '');
@@ -490,15 +492,17 @@ export default function App() {
             isRemoteUpdateRef.current = false;
           }, 80);
 
-          if ((remoteHadStale2027 || remoteNeedsVoucherDateSync || remoteNeedsKny2026Donors) && canAutoPersistPurge) {
+          if ((remoteHadStale2027 || remoteNeedsVoucherDateSync || remoteNeedsKny2026Donors || remoteNeedsKathin2026Expenses) && canAutoPersistPurge) {
             const cleanPayload = { ...normalized, updatedAt: new Date().toISOString() };
             appStateRef.current = cleanPayload;
             persistAppStateSafely(cleanPayload);
             const repairReason = remoteHadStale2027
               ? 'លុបទិន្នន័យតេស្ដឆ្នាំ ២០២៧'
-              : remoteNeedsKny2026Donors
-                ? 'បញ្ចូលបញ្ជីបច្ច័យកសាងបុណ្យចូលឆ្នាំ ២០២៦ (១៥២ នាក់)'
-                : 'តម្រៀបលេខសក្ខីបត្រ និងកាលបរិច្ឆេទចុងខែស្វ័យប្រវត្តិ';
+              : remoteNeedsKathin2026Expenses
+                ? 'បញ្ចូលបញ្ជីចំណាយបុណ្យកឋិនទាន ២០២៦ (២៩ ខ្ទង់)'
+                : remoteNeedsKny2026Donors
+                  ? 'បញ្ចូលបញ្ជីបច្ច័យកសាងបុណ្យចូលឆ្នាំ ២០២៦ (១៥២ នាក់)'
+                  : 'តម្រៀបលេខសក្ខីបត្រ និងកាលបរិច្ឆេទចុងខែស្វ័យប្រវត្តិ';
             const purgePush = await pushCloudState(cleanPayload, repairReason);
             if (purgePush?.ok && purgePush.updatedAt) {
               rememberRemoteSyncCursor(purgePush.updatedAt);

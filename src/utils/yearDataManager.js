@@ -6,6 +6,10 @@ import {
   KNY_2026_EXPENSE_ITEMS
 } from '../data/kny2026Donors.js';
 import {
+  KATHIN_2026_EXPENSE_ITEMS,
+  KATHIN_2026_EXPENSE_META
+} from '../data/kathin2026Expenses.js';
+import {
   KHMER_SOLAR_MONTHS,
   getDaysInGregorianMonth,
   getEndOfMonthKhmerDates,
@@ -229,6 +233,9 @@ function enrichExcel2026Parity(yearsArchive) {
         if (yr === '2026' && (!bundle.ceremonies.khmer_new_year._kny2026RealDonorsV1 || !bundle.ceremonies.khmer_new_year._kny2026ExpenseItemsV1)) {
           hydrateKny2026RealDonors(bundle.ceremonies.khmer_new_year);
         }
+      }
+      if (bundle.ceremonies.kathin && yr === '2026' && !bundle.ceremonies.kathin._kathin2026ExpenseItemsV1) {
+        hydrateKathin2026Expenses(bundle.ceremonies.kathin);
       }
       if (Array.isArray(bundle.ceremonies.customList)) {
         bundle.ceremonies.customList.forEach((c) => {
@@ -2183,6 +2190,34 @@ function hydrateKny2026RealDonors(kny) {
 }
 
 /**
+ * One-time non-destructive hydration of verified 2026 Kathin expense items
+ * (29 items totaling 12,781,500 ៛) into 2026 Kathin without touching 2025 or 2027+.
+ */
+function hydrateKathin2026Expenses(kt) {
+  if (!kt || typeof kt !== 'object') return;
+  if (!Array.isArray(kt.expenseItems) || kt.expenseItems.length === 0) {
+    kt.expenseItems = deepClone(KATHIN_2026_EXPENSE_ITEMS);
+    const totR = kt.expenseItems.reduce((s, x) => s + (Number(x.amountRiel) || 0), 0);
+    const totU = Number(
+      kt.expenseItems.reduce((s, x) => s + (Number(x.amountUsd) || 0), 0).toFixed(2)
+    );
+    kt.expenseRiel = totR;
+    kt.expenseUsd = totU;
+  }
+  if (!kt.expenseNote) {
+    kt.expenseNote = 'ដកចំណាយក្នុងបុណ្យកឋិនទាន ឆ្នាំ២០២៦';
+  }
+  if (!kt.expenseMeta || typeof kt.expenseMeta !== 'object') {
+    kt.expenseMeta = {
+      lunarDate: KATHIN_2026_EXPENSE_META.lunarDate,
+      solarDate: KATHIN_2026_EXPENSE_META.solarDate,
+      reporterName: KATHIN_2026_EXPENSE_META.reporterName
+    };
+  }
+  kt._kathin2026ExpenseItemsV1 = true;
+}
+
+/**
  * One-time non-destructive upgrade of `khmer_new_year` onto the 3-day / 3-section model.
  */
 export function upgradeKnyToPchumBenModel(kny, yr) {
@@ -2366,6 +2401,11 @@ export function sanitizeNewYearCeremonies(ceremonies, yr, { preserveUserDonors =
       kt.activeGroupKey = '';
       kt.docMode = 'summary_all';
       kt.summary2026 = [];
+      kt.expenseItems = [];
+      kt.expenseRiel = 0;
+      kt.expenseUsd = 0;
+      kt.expenseNote = `ដកចំណាយក្នុងបុណ្យកឋិនទាន ឆ្នាំ${khYear}`;
+      delete kt.expenseMeta;
     } else {
       const preservedGroups = {};
       Object.entries(oldGroups).forEach(([k, grp]) => {
@@ -2381,11 +2421,17 @@ export function sanitizeNewYearCeremonies(ceremonies, yr, { preserveUserDonors =
       kt.groupsData = preservedGroups;
       const keptKeys = Object.keys(preservedGroups);
       kt.activeGroupKey = preservedGroups[kt.activeGroupKey] ? kt.activeGroupKey : keptKeys[0] || '';
+      if (!Array.isArray(kt.expenseItems)) kt.expenseItems = [];
       if (keptKeys.length === 0 && kt.docMode === 'donor_list') {
         kt.docMode = 'summary_all';
       } else {
         kt.docMode =
-          kt.docMode === 'donor_list' || kt.docMode === 'monk_requisites' ? kt.docMode : 'summary_all';
+          kt.docMode === 'donor_list' ||
+          kt.docMode === 'monk_requisites' ||
+          kt.docMode === 'expenses' ||
+          kt.docMode === 'year_comparison'
+            ? kt.docMode
+            : 'summary_all';
       }
 
       const oldSummary = Array.isArray(kt.summary2026) ? kt.summary2026 : [];

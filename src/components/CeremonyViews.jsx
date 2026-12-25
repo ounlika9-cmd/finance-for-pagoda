@@ -29,6 +29,7 @@ import InlinePaperCell, {
 import { formatRiel, formatUsd, toKhmerDigits } from '../utils/khmerUtils';
 import { getTodayDDMMYYYY } from '../utils/khmerCalendar';
 import { findDuplicateDonorIdsInList } from '../utils/smartEntryParser';
+import { KATHIN_2026_EXPENSE_ITEMS, KATHIN_2026_EXPENSE_META } from '../data/kathin2026Expenses';
 import {
   buildDefaultKnyYearData,
   buildKathinComparisonRows,
@@ -1811,6 +1812,56 @@ export default function CeremonyViews({
       { cashRiel: 0, cashUsd: 0, qrRiel: 0, qrUsd: 0, totalRiel: 0, totalUsd: 0 }
     );
 
+    const ktExpenseItems = Array.isArray(kt.expenseItems)
+      ? kt.expenseItems
+      : activeYear === '2026' && !kt._kathin2026ExpenseItemsV1
+        ? KATHIN_2026_EXPENSE_ITEMS
+        : [];
+    const ktExpenseItemsTotals = ktExpenseItems.reduce(
+      (acc, it) => {
+        acc.riel += Number(it?.amountRiel) || 0;
+        acc.usd = Number((acc.usd + (Number(it?.amountUsd) || 0)).toFixed(2));
+        return acc;
+      },
+      { riel: 0, usd: 0 }
+    );
+    const ktExpenseRiel =
+      ktExpenseItems.length > 0
+        ? ktExpenseItemsTotals.riel
+        : Number(kt.expenseRiel) || 0;
+    const ktExpenseUsd =
+      ktExpenseItems.length > 0
+        ? ktExpenseItemsTotals.usd
+        : Number(kt.expenseUsd) || 0;
+    const ktExpenseNote =
+      kt.expenseNote || `ដកចំណាយក្នុងបុណ្យកឋិនទាន ឆ្នាំ${activeYearKh}`;
+    const hasKtExpense = ktExpenseRiel > 0 || ktExpenseUsd > 0;
+    const netKtRiel = summaryTotals.totalRiel - ktExpenseRiel;
+    const netKtUsd = Number((summaryTotals.totalUsd - ktExpenseUsd).toFixed(2));
+    const ktExpenseMeta = {
+      lunarDate:
+        kt.expenseMeta?.lunarDate ||
+        (activeYear === '2026'
+          ? KATHIN_2026_EXPENSE_META.lunarDate
+          : `ថ្ងៃ...... ខែ...... ឆ្នាំ...... ព.ស. ......`),
+      solarDate:
+        kt.expenseMeta?.solarDate ||
+        (activeYear === '2026'
+          ? KATHIN_2026_EXPENSE_META.solarDate
+          : `ត្រូវនឹងថ្ងៃទី...... ខែ...... ឆ្នាំ${activeYearKh}`),
+      reporterName:
+        kt.expenseMeta?.reporterName ||
+        (activeYear === '2026' ? KATHIN_2026_EXPENSE_META.reporterName : 'ភិក្ខុ យូ ផានិត')
+    };
+
+    const syncKtExpenseItemsToSummary = (targetKt) => {
+      const list = Array.isArray(targetKt.expenseItems) ? targetKt.expenseItems : [];
+      targetKt.expenseRiel = list.reduce((s, x) => s + (Number(x.amountRiel) || 0), 0);
+      targetKt.expenseUsd = Number(
+        list.reduce((s, x) => s + (Number(x.amountUsd) || 0), 0).toFixed(2)
+      );
+    };
+
     const commitKtRow = (rowState = editingRowRef.current) => {
       const target = rowState || editingRowRef.current;
       if (!target || editingRowRef.current !== target) {
@@ -1871,6 +1922,56 @@ export default function CeremonyViews({
           if (!req) return;
           req.name = cleanName;
           req.qty = cleanQty;
+        });
+      } else if (kind === 'kt_expense_item') {
+        const cleanDesc = draft.description.trim();
+        const cleanUnitPrice = String(draft.unitPrice || '').trim();
+        const cleanQty = String(draft.qty || '').trim();
+        const cleanNote = draft.note.trim();
+        const amtR = parseLiveCommaNumber(draft.amountRiel, false);
+        const amtU = parseLiveCommaNumber(draft.amountUsd, true);
+        if (target.isNew && !cleanDesc && amtR === 0 && amtU === 0 && !cleanNote) {
+          setEditingRowState(null);
+          return false;
+        }
+        mutateAppState((d) => {
+          const targetKt = d.ceremonies.kathin;
+          if (!Array.isArray(targetKt.expenseItems)) {
+            targetKt.expenseItems =
+              activeYear === '2026' && !targetKt._kathin2026ExpenseItemsV1
+                ? KATHIN_2026_EXPENSE_ITEMS.map((x) => ({ ...x }))
+                : [];
+            targetKt._kathin2026ExpenseItemsV1 = true;
+          }
+          let item = targetKt.expenseItems.find((x) => x.id === id);
+          if (!item) {
+            item = {
+              id,
+              description: '',
+              unitPrice: '',
+              qty: '',
+              amountRiel: 0,
+              amountUsd: 0,
+              note: ''
+            };
+            targetKt.expenseItems.push(item);
+          }
+          item.description = cleanDesc;
+          item.unitPrice = cleanUnitPrice;
+          item.qty = cleanQty;
+          item.amountRiel = amtR;
+          item.amountUsd = amtU;
+          item.note = cleanNote;
+          syncKtExpenseItemsToSummary(targetKt);
+        });
+      } else if (kind === 'kt_expense') {
+        mutateAppState((d) => {
+          const targetKt = d.ceremonies.kathin;
+          targetKt.expenseNote = draft.expenseNote.trim() || `ដកចំណាយក្នុងបុណ្យកឋិនទាន ឆ្នាំ${activeYearKh}`;
+          if ((targetKt.expenseItems || []).length === 0) {
+            targetKt.expenseRiel = parseLiveCommaNumber(draft.expenseRiel, false);
+            targetKt.expenseUsd = parseLiveCommaNumber(draft.expenseUsd, true);
+          }
         });
       }
       setEditingRowState(null);
@@ -1937,6 +2038,99 @@ export default function CeremonyViews({
           name: req.name || '',
           qty: req.qty !== undefined && req.qty !== null ? String(req.qty) : ''
         }
+      });
+    };
+
+    const startKtExpenseEdit = (focusField) => {
+      if (isHistoricalLocked) return;
+      if (editingRow?.kind === 'kt_expense') return;
+      if (editingRow) commitKtRow(editingRow);
+      setEditingRow({
+        kind: 'kt_expense',
+        id: 'kt-expense-summary',
+        focusField,
+        draft: {
+          expenseNote: ktExpenseNote,
+          expenseRiel: ktExpenseRiel ? String(ktExpenseRiel) : '',
+          expenseUsd: ktExpenseUsd ? String(ktExpenseUsd) : ''
+        }
+      });
+    };
+
+    const startKtExpenseItemEdit = (item, focusField) => {
+      if (isDocLocked) return;
+      if (editingRow?.kind === 'kt_expense_item' && editingRow.id === item.id) return;
+      if (editingRow) commitKtRow(editingRow);
+      setEditingRow({
+        kind: 'kt_expense_item',
+        id: item.id,
+        focusField,
+        draft: {
+          description: item.description || '',
+          unitPrice: item.unitPrice || '',
+          qty: item.qty !== undefined && item.qty !== null ? String(item.qty) : '',
+          amountRiel: item.amountRiel ? String(item.amountRiel) : '',
+          amountUsd: item.amountUsd ? String(item.amountUsd) : '',
+          note: item.note || ''
+        }
+      });
+    };
+
+    const handleQuickAddKtExpenseItem = () => {
+      if (isDocLocked) return;
+      if (editingRow) commitKtRow(editingRow);
+      const newId = `kt-exp-${Date.now()}`;
+      if (isMobile) {
+        setEditingRow({
+          kind: 'kt_expense_item',
+          id: newId,
+          isNew: true,
+          focusField: 'description',
+          draft: { description: '', unitPrice: '', qty: '', amountRiel: '', amountUsd: '', note: '' }
+        });
+        return;
+      }
+      mutateAppState((d) => {
+        const targetKt = d.ceremonies.kathin;
+        if (!Array.isArray(targetKt.expenseItems)) {
+          targetKt.expenseItems =
+            activeYear === '2026' && !targetKt._kathin2026ExpenseItemsV1
+              ? KATHIN_2026_EXPENSE_ITEMS.map((x) => ({ ...x }))
+              : [];
+          targetKt._kathin2026ExpenseItemsV1 = true;
+        }
+        targetKt.expenseItems.push({
+          id: newId,
+          description: '',
+          unitPrice: '',
+          qty: '',
+          amountRiel: 0,
+          amountUsd: 0,
+          note: ''
+        });
+      });
+      setEditingRow({
+        kind: 'kt_expense_item',
+        id: newId,
+        focusField: 'description',
+        draft: { description: '', unitPrice: '', qty: '', amountRiel: '', amountUsd: '', note: '' }
+      });
+    };
+
+    const handleDeleteKtExpenseItem = (id) => {
+      if (isDocLocked) return;
+      if (editingRow?.kind === 'kt_expense_item' && editingRow.id === id) setEditingRow(null);
+      mutateAppState((d) => {
+        const targetKt = d.ceremonies.kathin;
+        if (!Array.isArray(targetKt.expenseItems)) {
+          targetKt.expenseItems =
+            activeYear === '2026' && !targetKt._kathin2026ExpenseItemsV1
+              ? KATHIN_2026_EXPENSE_ITEMS.map((x) => ({ ...x }))
+              : [];
+          targetKt._kathin2026ExpenseItemsV1 = true;
+        }
+        targetKt.expenseItems = targetKt.expenseItems.filter((x) => x.id !== id);
+        syncKtExpenseItemsToSummary(targetKt);
       });
     };
 
@@ -2014,10 +2208,15 @@ export default function CeremonyViews({
       });
     };
 
-    const ktOrientation = docMode === 'monk_requisites' ? 'portrait' : 'landscape';
+    const ktOrientation =
+      docMode === 'monk_requisites' || docMode === 'expenses' ? 'portrait' : 'landscape';
     const KATHIN_SUMMARY_VALUE = '__KATHIN_SUMMARY__';
+    const KATHIN_EXPENSES_VALUE = '__KATHIN_EXPENSES__';
     const isKtSummaryScope =
-      docMode === 'summary_all' || docMode === 'monk_requisites' || docMode === 'year_comparison';
+      docMode === 'summary_all' ||
+      docMode === 'monk_requisites' ||
+      docMode === 'expenses' ||
+      docMode === 'year_comparison';
     const totalKtDonorsCount = allKtDonors.length;
 
     const switchKtDocMode = (targetMode) => {
@@ -2042,6 +2241,58 @@ export default function CeremonyViews({
             >
               <span className="oa-edge-btn-icon" aria-hidden="true">↩️</span>
               <span className="oa-edge-btn-label">ត្រឡប់</span>
+            </button>
+            <button
+              type="button"
+              className="oa-paper-edge-toggle-btn oa-edge-mode-request"
+              onClick={(e) => {
+                e.stopPropagation();
+                switchKtDocMode('expenses');
+              }}
+              title="មើលបញ្ជីចំណាយក្នុងបុណ្យកឋិនទាន"
+            >
+              <span className="oa-edge-btn-icon" aria-hidden="true">💸</span>
+              <span className="oa-edge-btn-label">បញ្ជីចំណាយ</span>
+            </button>
+            <button
+              type="button"
+              className="oa-paper-edge-toggle-btn oa-edge-mode-eom"
+              onClick={(e) => {
+                e.stopPropagation();
+                switchKtDocMode('year_comparison');
+              }}
+              title="មើលរបាយការណ៍ប្រៀបធៀបកើន/ថយប្រចាំឆ្នាំ"
+            >
+              <span className="oa-edge-btn-icon" aria-hidden="true">📈</span>
+              <span className="oa-edge-btn-label">កើន/ថយ</span>
+            </button>
+          </>
+        ) : docMode === 'expenses' ? (
+          <>
+            <button
+              type="button"
+              className="oa-paper-edge-toggle-btn oa-edge-mode-back"
+              onClick={(e) => {
+                e.stopPropagation();
+                switchKtDocMode(ktRequisitesReturnMode || 'summary_all');
+              }}
+              title="ត្រឡប់ទៅបញ្ជីមុន"
+            >
+              <span className="oa-edge-btn-icon" aria-hidden="true">↩️</span>
+              <span className="oa-edge-btn-label">ត្រឡប់</span>
+            </button>
+            <button
+              type="button"
+              className="oa-paper-edge-toggle-btn oa-edge-mode-request"
+              onClick={(e) => {
+                e.stopPropagation();
+                setKtRequisitesReturnMode('summary_all');
+                switchKtDocMode('monk_requisites');
+              }}
+              title="បើកបញ្ជីបរិក្ខារព្រះសង្ឃ"
+            >
+              <span className="oa-edge-btn-icon" aria-hidden="true">🧺</span>
+              <span className="oa-edge-btn-label">បរិក្ខារព្រះសង្ឃ</span>
             </button>
             <button
               type="button"
@@ -2076,6 +2327,19 @@ export default function CeremonyViews({
               onClick={(e) => {
                 e.stopPropagation();
                 setKtRequisitesReturnMode('summary_all');
+                switchKtDocMode('expenses');
+              }}
+              title="មើលបញ្ជីចំណាយក្នុងបុណ្យកឋិនទាន"
+            >
+              <span className="oa-edge-btn-icon" aria-hidden="true">💸</span>
+              <span className="oa-edge-btn-label">បញ្ជីចំណាយ</span>
+            </button>
+            <button
+              type="button"
+              className="oa-paper-edge-toggle-btn oa-edge-mode-request"
+              onClick={(e) => {
+                e.stopPropagation();
+                setKtRequisitesReturnMode('summary_all');
                 switchKtDocMode('monk_requisites');
               }}
               title="បើកបញ្ជីបរិក្ខារព្រះសង្ឃ"
@@ -2086,6 +2350,19 @@ export default function CeremonyViews({
           </>
         ) : (
           <>
+            <button
+              type="button"
+              className="oa-paper-edge-toggle-btn oa-edge-mode-request"
+              onClick={(e) => {
+                e.stopPropagation();
+                setKtRequisitesReturnMode(docMode);
+                switchKtDocMode('expenses');
+              }}
+              title="មើលបញ្ជីចំណាយក្នុងបុណ្យកឋិនទាន"
+            >
+              <span className="oa-edge-btn-icon" aria-hidden="true">💸</span>
+              <span className="oa-edge-btn-label">បញ្ជីចំណាយ</span>
+            </button>
             <button
               type="button"
               className="oa-paper-edge-toggle-btn oa-edge-mode-request"
@@ -2124,11 +2401,15 @@ export default function CeremonyViews({
       setShowAddKtGroupModal(true);
     };
 
-    // Mobile Smart Center Button: Add row in Monk Requisites, create first group if none exist, or Scan donors
+    // Mobile Smart Center Button: Add row in Monk Requisites / Expenses, create first group if none exist, or Scan donors
     mobileCenterHandlerRef.current = () => {
       if (isHistoricalLocked) return;
       if (docMode === 'monk_requisites') {
         handleQuickAddKtReq();
+        return;
+      }
+      if (docMode === 'expenses') {
+        handleQuickAddKtExpenseItem();
         return;
       }
       if (!activeGroupKey) {
@@ -2158,6 +2439,19 @@ export default function CeremonyViews({
             >
               <span className="oa-edge-btn-plus" aria-hidden="true">+</span>
               <span className="oa-edge-btn-label">សប្បុរសជន</span>
+            </button>
+          ) : docMode === 'expenses' ? (
+            <button
+              type="button"
+              className="oa-paper-edge-toggle-btn oa-edge-mode-add-row"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleQuickAddKtExpenseItem();
+              }}
+              title="បន្ថែមខ្ទង់ចំណាយថ្មី"
+            >
+              <span className="oa-edge-btn-plus" aria-hidden="true">+</span>
+              <span className="oa-edge-btn-label">បន្ថែមចំណាយ</span>
             </button>
           ) : (
             <button
@@ -2312,16 +2606,24 @@ export default function CeremonyViews({
           tone="emerald"
           columns={1}
           menuWidth={350}
-          value={isKtSummaryScope ? KATHIN_SUMMARY_VALUE : activeGroupKey}
-          triggerIcon={isKtSummaryScope ? '📊' : '☸️'}
-          triggerLabel={
-            isKtSummaryScope
-              ? 'បញ្ជីសរុប (QR)'
-              : `${activeGroupKey} (${toKhmerDigits(
-                  (groupsData[activeGroupKey]?.donors || []).length
-                )})`
+          value={
+            docMode === 'expenses'
+              ? KATHIN_EXPENSES_VALUE
+              : isKtSummaryScope
+                ? KATHIN_SUMMARY_VALUE
+                : activeGroupKey
           }
-          triggerTitle="ជ្រើសបញ្ជីសរុប ឬក្រុមសប្បុរសជនកឋិនទាន"
+          triggerIcon={docMode === 'expenses' ? '💸' : isKtSummaryScope ? '📊' : '☸️'}
+          triggerLabel={
+            docMode === 'expenses'
+              ? `បញ្ជីចំណាយ (${toKhmerDigits(ktExpenseItems.length)})`
+              : isKtSummaryScope
+                ? 'បញ្ជីសរុប (QR)'
+                : `${activeGroupKey} (${toKhmerDigits(
+                    (groupsData[activeGroupKey]?.donors || []).length
+                  )})`
+          }
+          triggerTitle="ជ្រើសបញ្ជីសរុប ក្រុមសប្បុរសជន ឬបញ្ជីចំណាយកឋិនទាន"
           featuredOption={{
             value: KATHIN_SUMMARY_VALUE,
             icon: '📊',
@@ -2334,21 +2636,33 @@ export default function CeremonyViews({
                   : ''
           }}
           sectionLabel="ជ្រើសកន្លែងទទួល / ក្រុម — បញ្ជីពុទ្ធបរិស័ទ"
-          options={groupKeys.map((k) => {
-            const cnt = (groupsData[k]?.donors || []).length;
-            const canDelete = isKathinGroupDeletable(k);
-            return {
-              value: k,
-              label: k,
-              hasData: cnt > 0,
-              badge: cnt > 0 ? `${toKhmerDigits(cnt)} នាក់` : '',
-              canDelete,
-              deleteTitle: `លុបក្រុម «${k}»`,
-              deleteConfirmText:
-                cnt > 0 ? `លុប «${k}» (${toKhmerDigits(cnt)} នាក់)?` : `លុប «${k}» ?`,
-              onDelete: canDelete ? handleDeleteKtGroup : undefined
-            };
-          })}
+          options={[
+            ...groupKeys.map((k) => {
+              const cnt = (groupsData[k]?.donors || []).length;
+              const canDelete = isKathinGroupDeletable(k);
+              return {
+                value: k,
+                label: k,
+                hasData: cnt > 0,
+                badge: cnt > 0 ? `${toKhmerDigits(cnt)} នាក់` : '',
+                canDelete,
+                deleteTitle: `លុបក្រុម «${k}»`,
+                deleteConfirmText:
+                  cnt > 0 ? `លុប «${k}» (${toKhmerDigits(cnt)} នាក់)?` : `លុប «${k}» ?`,
+                onDelete: canDelete ? handleDeleteKtGroup : undefined
+              };
+            }),
+            {
+              value: KATHIN_EXPENSES_VALUE,
+              icon: '💸',
+              label: 'បញ្ជីចំណាយក្នុងបុណ្យកឋិនទាន',
+              hasData: ktExpenseItems.length > 0,
+              badge:
+                ktExpenseItems.length > 0
+                  ? `${toKhmerDigits(ktExpenseItems.length)} ខ្ទង់`
+                  : ''
+            }
+          ]}
           footerAction={
             !isHistoricalLocked
               ? {
@@ -2363,6 +2677,9 @@ export default function CeremonyViews({
             mutateAppState((d) => {
               if (nextVal === KATHIN_SUMMARY_VALUE) {
                 d.ceremonies.kathin.docMode = 'summary_all';
+              } else if (nextVal === KATHIN_EXPENSES_VALUE) {
+                setKtRequisitesReturnMode(docMode === 'donor_list' ? 'donor_list' : 'summary_all');
+                d.ceremonies.kathin.docMode = 'expenses';
               } else {
                 d.ceremonies.kathin.activeGroupKey = nextVal;
                 d.ceremonies.kathin.docMode = 'donor_list';
@@ -2396,12 +2713,14 @@ export default function CeremonyViews({
     const ktExportTitle =
       docMode === 'summary_all'
         ? `បញ្ជីសរុបបច្ច័យបុណ្យកឋិនទានសាមគ្គី ឆ្នាំ${activeYearKh}`
-        : docMode === 'monk_requisites'
-          ? `របាយការណ៍ប្រាក់ចំណូលសរុប និងបរិក្ខារព្រះសង្ឃ បុណ្យកឋិនទាន ឆ្នាំ${activeYearKh}`
-          : docMode === 'year_comparison'
-            ? `របាយការណ៍ប្រៀបធៀបប្រាក់ចំណូលបុណ្យកឋិនទានសាមគ្គី (${ktCompYearAKh}-${ktCompYearBKh})`
-            : currentGroup.title?.trim() ||
-              `បញ្ជីសប្បុរសជនបុណ្យកឋិនទាន ${activeGroupKey} ឆ្នាំ${activeYearKh}`;
+        : docMode === 'expenses'
+          ? `របាយការណ៍ចំណាយក្នុងបុណ្យកឋិនទាន ឆ្នាំ${activeYearKh}`
+          : docMode === 'monk_requisites'
+            ? `របាយការណ៍ប្រាក់ចំណូលសរុប និងបរិក្ខារព្រះសង្ឃ បុណ្យកឋិនទាន ឆ្នាំ${activeYearKh}`
+            : docMode === 'year_comparison'
+              ? `របាយការណ៍ប្រៀបធៀបប្រាក់ចំណូលបុណ្យកឋិនទានសាមគ្គី (${ktCompYearAKh}-${ktCompYearBKh})`
+              : currentGroup.title?.trim() ||
+                `បញ្ជីសប្បុរសជនបុណ្យកឋិនទាន ${activeGroupKey} ឆ្នាំ${activeYearKh}`;
 
     const ktMobileSubModeBar = !isMobile ? null : (
       <div className="oa-m-seg-control" role="tablist" aria-label="ប្ដូរទម្រង់បុណ្យកឋិនទាន">
@@ -2412,7 +2731,7 @@ export default function CeremonyViews({
           className={`oa-m-seg-btn ${docMode === 'summary_all' || docMode === 'donor_list' ? 'oa-is-active' : ''}`}
           onClick={(e) => {
             e.stopPropagation();
-            if (docMode === 'monk_requisites' || docMode === 'year_comparison') {
+            if (docMode === 'monk_requisites' || docMode === 'year_comparison' || docMode === 'expenses') {
               switchKtDocMode(ktRequisitesReturnMode || 'summary_all');
             }
           }}
@@ -2423,12 +2742,32 @@ export default function CeremonyViews({
         <button
           type="button"
           role="tab"
+          aria-selected={docMode === 'expenses'}
+          className={`oa-m-seg-btn ${docMode === 'expenses' ? 'oa-is-active' : ''}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (docMode !== 'expenses') {
+              if (docMode === 'summary_all' || docMode === 'donor_list') {
+                setKtRequisitesReturnMode(docMode);
+              }
+              switchKtDocMode('expenses');
+            }
+          }}
+        >
+          <ArrowUpRight size={14} strokeWidth={2.2} />
+          <span>ចំណាយ</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={docMode === 'monk_requisites'}
           className={`oa-m-seg-btn ${docMode === 'monk_requisites' ? 'oa-is-active' : ''}`}
           onClick={(e) => {
             e.stopPropagation();
             if (docMode !== 'monk_requisites') {
-              if (docMode !== 'year_comparison') setKtRequisitesReturnMode(docMode);
+              if (docMode === 'summary_all' || docMode === 'donor_list') {
+                setKtRequisitesReturnMode(docMode);
+              }
               switchKtDocMode('monk_requisites');
             }
           }}
@@ -2444,7 +2783,9 @@ export default function CeremonyViews({
           onClick={(e) => {
             e.stopPropagation();
             if (docMode !== 'year_comparison') {
-              if (docMode !== 'monk_requisites') setKtRequisitesReturnMode(docMode);
+              if (docMode === 'summary_all' || docMode === 'donor_list') {
+                setKtRequisitesReturnMode(docMode);
+              }
               switchKtDocMode('year_comparison');
             }
           }}
@@ -2655,6 +2996,121 @@ export default function CeremonyViews({
                     <td className="oa-cer-num oa-col-bal-total" style={{ textAlign: 'right', fontWeight: 700 }}>{formatRiel(summaryTotals.totalRiel)}</td>
                     <td className="oa-cer-num oa-col-bal-total" style={{ textAlign: 'right', fontWeight: 700 }}>{formatUsd(summaryTotals.totalUsd)}</td>
                   </tr>
+
+                  {(hasKtExpense || !isHistoricalLocked) &&
+                    (!isMobile && editingRow?.kind === 'kt_expense' ? (
+                      <tr className="oa-editing-active-row" onClick={(e) => e.stopPropagation()}>
+                        <td colSpan={6}>
+                          <InlineTextInput
+                            value={editingRow.draft.expenseNote}
+                            placeholder="បរិយាយចំណាយបុណ្យកឋិនទាន..."
+                            autoFocus={editingRow.focusField === 'expenseNote'}
+                            onChange={(val) => updateRowDraft({ expenseNote: val })}
+                            onKeyDown={handleKtKeyDown}
+                          />
+                        </td>
+                        <td>
+                          {ktExpenseItems.length > 0 ? (
+                            <span className="oa-cer-num" style={{ display: 'block', textAlign: 'right', color: '#64748b' }}>
+                              {formatRiel(ktExpenseRiel)}
+                            </span>
+                          ) : (
+                            <InlineCommaInput
+                              value={editingRow.draft.expenseRiel}
+                              placeholder="0"
+                              autoFocus={editingRow.focusField === 'expenseRiel'}
+                              onChangeRaw={(raw) => updateRowDraft({ expenseRiel: raw })}
+                              onKeyDown={handleKtKeyDown}
+                            />
+                          )}
+                        </td>
+                        <td className="oa-row-action-cell">
+                          {ktExpenseItems.length > 0 ? (
+                            <span className="oa-cer-num" style={{ display: 'block', textAlign: 'right', color: '#64748b' }}>
+                              {formatUsd(ktExpenseUsd)}
+                            </span>
+                          ) : (
+                            <InlineCommaInput
+                              allowDecimal
+                              value={editingRow.draft.expenseUsd}
+                              placeholder="0"
+                              autoFocus={editingRow.focusField === 'expenseUsd'}
+                              onChangeRaw={(raw) => updateRowDraft({ expenseUsd: raw })}
+                              onKeyDown={handleKtKeyDown}
+                            />
+                          )}
+                          {renderRowSaveCancel(() => commitKtRow())}
+                        </td>
+                      </tr>
+                    ) : (
+                      <>
+                        <tr
+                          className={`${!hasKtExpense ? 'oa-no-print' : ''} ${
+                            isMobile && editingRow?.kind === 'kt_expense' ? 'oa-m-row-selected' : ''
+                          }`.trim()}
+                        >
+                          <td
+                            colSpan={6}
+                            className={!isHistoricalLocked ? 'oa-inline-editable-cell' : ''}
+                            style={{ textAlign: 'right', fontWeight: 700 }}
+                            {...getCellTriggerProps(() => startKtExpenseEdit('expenseNote'))}
+                          >
+                            {ktExpenseNote}
+                          </td>
+                          <td
+                            className={`oa-cer-num oa-col-exp-total ${!isHistoricalLocked ? 'oa-inline-editable-cell' : ''}`}
+                            style={{ textAlign: 'right', fontWeight: 700 }}
+                            title={ktExpenseItems.length > 0 ? 'ចុចដើម្បីមើលបញ្ជីចំណាយលម្អិត' : undefined}
+                            onClick={
+                              ktExpenseItems.length > 0
+                                ? (e) => {
+                                    e.stopPropagation();
+                                    setKtRequisitesReturnMode('summary_all');
+                                    switchKtDocMode('expenses');
+                                  }
+                                : undefined
+                            }
+                            {...(ktExpenseItems.length === 0
+                              ? getCellTriggerProps(() => startKtExpenseEdit('expenseRiel'))
+                              : {})}
+                          >
+                            {ktExpenseRiel > 0 ? `-${formatRiel(ktExpenseRiel)}` : formatRiel(0)}
+                          </td>
+                          <td
+                            className={`oa-cer-num oa-col-exp-total ${!isHistoricalLocked ? 'oa-inline-editable-cell' : ''}`}
+                            style={{ textAlign: 'right', fontWeight: 700 }}
+                            title={ktExpenseItems.length > 0 ? 'ចុចដើម្បីមើលបញ្ជីចំណាយលម្អិត' : undefined}
+                            onClick={
+                              ktExpenseItems.length > 0
+                                ? (e) => {
+                                    e.stopPropagation();
+                                    setKtRequisitesReturnMode('summary_all');
+                                    switchKtDocMode('expenses');
+                                  }
+                                : undefined
+                            }
+                            {...(ktExpenseItems.length === 0
+                              ? getCellTriggerProps(() => startKtExpenseEdit('expenseUsd'))
+                              : {})}
+                          >
+                            {ktExpenseUsd > 0 ? `-${formatUsd(ktExpenseUsd)}` : formatUsd(0)}
+                          </td>
+                        </tr>
+                        {hasKtExpense && (
+                          <tr>
+                            <td colSpan={6} style={{ textAlign: 'right', fontWeight: 700 }}>
+                              សមតុល្យនៅសល់សុទ្ធ (ចំណូល ដក ចំណាយ)
+                            </td>
+                            <td className="oa-cer-num oa-col-bal-total" style={{ textAlign: 'right', fontWeight: 700 }}>
+                              {formatRiel(netKtRiel)}
+                            </td>
+                            <td className="oa-cer-num oa-col-bal-total" style={{ textAlign: 'right', fontWeight: 700 }}>
+                              {formatUsd(netKtUsd)}
+                            </td>
+                          </tr>
+                        )}
+                      </>
+                    ))}
                 </tbody>
               </table>
 
@@ -2714,6 +3170,263 @@ export default function CeremonyViews({
                   </div>
                   <div className="oa-moul-heading" style={{ fontSize: '12.5px', marginTop: '4px' }}>
                     អ្នកធ្វើរបាយការណ៍
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {docMode === 'expenses' && (
+            <>
+              <h1 className="oa-a4-doc-title" style={{ marginTop: '2px' }}>
+                របាយការណ៍ចំណាយក្នុងបុណ្យកឋិនទាន ឆ្នាំ{activeYearKh}
+              </h1>
+
+              <table className="oa-cer-table oa-cer-dense">
+                <thead>
+                  <tr>
+                    <th rowSpan={2} style={{ width: '42px' }}>ល.រ</th>
+                    <th rowSpan={2}>បរិយាយ</th>
+                    <th rowSpan={2} style={{ width: '88px' }}>តម្លៃរាយ</th>
+                    <th rowSpan={2} style={{ width: '60px' }}>ចំនួន</th>
+                    <th colSpan={2} className="oa-col-exp-head">តម្លៃសរុប</th>
+                    <th rowSpan={2} style={{ width: '92px' }}>ផ្សេងៗ</th>
+                  </tr>
+                  <tr>
+                    <th className="oa-col-exp-head" style={{ width: '116px' }}>រៀល</th>
+                    <th className="oa-col-exp-head" style={{ width: '74px' }}>ដុល្លារ $</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ktExpenseItems.map((it, idx) => {
+                    const isEditing =
+                      !isMobile &&
+                      editingRow?.kind === 'kt_expense_item' &&
+                      editingRow.id === it.id;
+                    const isMobileSelected =
+                      isMobile &&
+                      editingRow?.kind === 'kt_expense_item' &&
+                      editingRow.id === it.id;
+                    if (isEditing) {
+                      return (
+                        <tr
+                          key={it.id}
+                          className="oa-editing-active-row"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <td style={{ textAlign: 'center' }}>{toKhmerDigits(idx + 1)}</td>
+                          <td>
+                            <InlineTextInput
+                              value={editingRow.draft.description}
+                              placeholder="បរិយាយចំណាយ..."
+                              autoFocus={editingRow.focusField === 'description'}
+                              onChange={(val) => updateRowDraft({ description: val })}
+                              onKeyDown={handleKtKeyDown}
+                            />
+                          </td>
+                          <td>
+                            <InlineTextInput
+                              value={editingRow.draft.unitPrice}
+                              align="right"
+                              placeholder="តម្លៃរាយ"
+                              autoFocus={editingRow.focusField === 'unitPrice'}
+                              onChange={(val) => updateRowDraft({ unitPrice: val })}
+                              onKeyDown={handleKtKeyDown}
+                            />
+                          </td>
+                          <td>
+                            <InlineTextInput
+                              value={editingRow.draft.qty}
+                              align="center"
+                              placeholder="ចំនួន"
+                              autoFocus={editingRow.focusField === 'qty'}
+                              onChange={(val) => updateRowDraft({ qty: val })}
+                              onKeyDown={handleKtKeyDown}
+                            />
+                          </td>
+                          <td>
+                            <InlineCommaInput
+                              value={editingRow.draft.amountRiel}
+                              placeholder="0"
+                              autoFocus={editingRow.focusField === 'amountRiel'}
+                              onChangeRaw={(raw) => updateRowDraft({ amountRiel: raw })}
+                              onKeyDown={handleKtKeyDown}
+                            />
+                          </td>
+                          <td>
+                            <InlineCommaInput
+                              allowDecimal
+                              value={editingRow.draft.amountUsd}
+                              placeholder="0"
+                              autoFocus={editingRow.focusField === 'amountUsd'}
+                              onChangeRaw={(raw) => updateRowDraft({ amountUsd: raw })}
+                              onKeyDown={handleKtKeyDown}
+                            />
+                          </td>
+                          <td className="oa-row-action-cell">
+                            <InlineTextInput
+                              value={editingRow.draft.note}
+                              placeholder="ផ្សេងៗ..."
+                              autoFocus={editingRow.focusField === 'note'}
+                              onChange={(val) => updateRowDraft({ note: val })}
+                              onKeyDown={handleKtKeyDown}
+                            />
+                            {renderRowSaveCancel(
+                              () => commitKtRow(),
+                              () => handleDeleteKtExpenseItem(it.id)
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    }
+                    return (
+                      <tr
+                        key={it.id}
+                        className={`${!isDocLocked ? 'oa-editable-data-row' : ''} ${
+                          isMobileSelected ? 'oa-m-row-selected' : ''
+                        }`.trim()}
+                      >
+                        <td style={{ textAlign: 'center' }}>{toKhmerDigits(idx + 1)}</td>
+                        <td
+                          className={!isDocLocked ? 'oa-inline-editable-cell' : ''}
+                          {...getCellTriggerProps(() => startKtExpenseItemEdit(it, 'description'))}
+                        >
+                          {it.description}
+                        </td>
+                        <td
+                          className={!isDocLocked ? 'oa-inline-editable-cell' : ''}
+                          style={{ textAlign: 'right' }}
+                          {...getCellTriggerProps(() => startKtExpenseItemEdit(it, 'unitPrice'))}
+                        >
+                          {it.unitPrice || ''}
+                        </td>
+                        <td
+                          className={!isDocLocked ? 'oa-inline-editable-cell' : ''}
+                          style={{ textAlign: 'center' }}
+                          {...getCellTriggerProps(() => startKtExpenseItemEdit(it, 'qty'))}
+                        >
+                          {it.qty || ''}
+                        </td>
+                        <td
+                          className={`oa-cer-num oa-col-exp ${!isDocLocked ? 'oa-inline-editable-cell' : ''}`}
+                          style={{ textAlign: 'right' }}
+                          {...getCellTriggerProps(() => startKtExpenseItemEdit(it, 'amountRiel'))}
+                        >
+                          {it.amountRiel ? formatRiel(it.amountRiel) : ''}
+                        </td>
+                        <td
+                          className={`oa-cer-num oa-col-exp ${!isDocLocked ? 'oa-inline-editable-cell' : ''}`}
+                          style={{ textAlign: 'right' }}
+                          {...getCellTriggerProps(() => startKtExpenseItemEdit(it, 'amountUsd'))}
+                        >
+                          {it.amountUsd ? formatUsd(it.amountUsd) : ''}
+                        </td>
+                        <td
+                          className={`oa-row-action-cell ${!isDocLocked ? 'oa-inline-editable-cell' : ''}`}
+                          {...getCellTriggerProps(() => startKtExpenseItemEdit(it, 'note'))}
+                        >
+                          <span>{it.note}</span>
+                          {!isDocLocked && (
+                            <button
+                              type="button"
+                              className="oa-row-delete-btn oa-no-print"
+                              title="លុបជួរនេះ"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteKtExpenseItem(it.id);
+                              }}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {ktExpenseItems.length === 0 && (
+                    <tr>
+                      <td colSpan={7} style={{ textAlign: 'center', color: '#6b7280', padding: '14px' }}>
+                        មិនទាន់មានទិន្នន័យចំណាយទេ — ចុច «+ បន្ថែមចំណាយ» ដើម្បីបញ្ចូល
+                      </td>
+                    </tr>
+                  )}
+                  <tr>
+                    <td colSpan={4} style={{ textAlign: 'center', fontWeight: 700 }}>
+                      សរុប
+                    </td>
+                    <td
+                      className="oa-cer-num oa-col-exp-total"
+                      style={{ textAlign: 'right', fontWeight: 700 }}
+                    >
+                      {formatRiel(ktExpenseRiel)}
+                    </td>
+                    <td
+                      className="oa-cer-num oa-col-exp-total"
+                      style={{ textAlign: 'right', fontWeight: 700 }}
+                    >
+                      {ktExpenseUsd > 0 ? formatUsd(ktExpenseUsd) : ''}
+                    </td>
+                    <td />
+                  </tr>
+                </tbody>
+              </table>
+
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  marginTop: '18px',
+                  fontSize: '12.5px'
+                }}
+              >
+                <div style={{ minWidth: '300px', textAlign: 'center' }}>
+                  <div>
+                    <InlinePaperCell
+                      value={ktExpenseMeta.lunarDate}
+                      display={ktExpenseMeta.lunarDate}
+                      align="center"
+                      disabled={isDocLocked}
+                      isMobile={isMobile}
+                      onCommit={(val) =>
+                        mutateAppState((d) => {
+                          if (!d.ceremonies.kathin.expenseMeta) d.ceremonies.kathin.expenseMeta = {};
+                          d.ceremonies.kathin.expenseMeta.lunarDate = val;
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <InlinePaperCell
+                      value={ktExpenseMeta.solarDate}
+                      display={ktExpenseMeta.solarDate}
+                      align="center"
+                      disabled={isDocLocked}
+                      isMobile={isMobile}
+                      onCommit={(val) =>
+                        mutateAppState((d) => {
+                          if (!d.ceremonies.kathin.expenseMeta) d.ceremonies.kathin.expenseMeta = {};
+                          d.ceremonies.kathin.expenseMeta.solarDate = val;
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="oa-moul-heading" style={{ fontSize: '12.5px', marginTop: '4px' }}>
+                    អ្នកធ្វើរបាយការណ៍
+                  </div>
+                  <div style={{ marginTop: '34px', fontWeight: 700 }}>
+                    <InlinePaperCell
+                      value={ktExpenseMeta.reporterName}
+                      display={ktExpenseMeta.reporterName}
+                      align="center"
+                      disabled={isDocLocked}
+                      isMobile={isMobile}
+                      onCommit={(val) =>
+                        mutateAppState((d) => {
+                          if (!d.ceremonies.kathin.expenseMeta) d.ceremonies.kathin.expenseMeta = {};
+                          d.ceremonies.kathin.expenseMeta.reporterName = val;
+                        })
+                      }
+                    />
                   </div>
                 </div>
               </div>
@@ -3420,6 +4133,140 @@ export default function CeremonyViews({
             </MobileBottomSheetEditor>
           );
         })()}
+
+        {isMobile && editingRow?.kind === 'kt_expense_item' && (() => {
+          const isNew = Boolean(editingRow.isNew);
+          const itemIdx = ktExpenseItems.findIndex((x) => x.id === editingRow.id);
+          const prevItem = !isNew && itemIdx > 0 ? ktExpenseItems[itemIdx - 1] : null;
+          const nextItem =
+            !isNew && itemIdx >= 0 && itemIdx < ktExpenseItems.length - 1
+              ? ktExpenseItems[itemIdx + 1]
+              : null;
+          return (
+            <MobileBottomSheetEditor
+              isOpen
+              activeKey={`kt_expense_item_${editingRow.id}`}
+              title={isNew ? 'បន្ថែមចំណាយបុណ្យកឋិន' : 'កែចំណាយបុណ្យកឋិន'}
+              rowBadge={isNew ? 'ជួរថ្មី' : `ល.រ ${toKhmerDigits(itemIdx + 1)}`}
+              icon={
+                isNew ? (
+                  <PlusCircle size={16} strokeWidth={2.2} />
+                ) : (
+                  <Pencil size={15} strokeWidth={2.2} />
+                )
+              }
+              onClose={cancelEditingRow}
+              onSave={() => commitKtRow()}
+              onPrev={prevItem ? () => startKtExpenseItemEdit(prevItem, 'description') : null}
+              onNext={nextItem ? () => startKtExpenseItemEdit(nextItem, 'description') : null}
+              hasPrev={Boolean(prevItem)}
+              hasNext={Boolean(nextItem)}
+              onSaveAndContinue={
+                isNew
+                  ? () => {
+                      commitKtRow();
+                      setTimeout(() => handleQuickAddKtExpenseItem(), 0);
+                    }
+                  : null
+              }
+              onDelete={!isNew && !isDocLocked ? () => handleDeleteKtExpenseItem(editingRow.id) : null}
+            >
+              <MobileSheetTextInput
+                label="បរិយាយ"
+                value={editingRow.draft.description}
+                placeholder="ឧ. រោង តុ កៅ អៅ..."
+                autoFocus={isNew || editingRow.focusField === 'description'}
+                onEnter={() => commitKtRow()}
+                onChange={(val) => updateRowDraft({ description: val })}
+              />
+              <div className="oa-mbs-grid-2">
+                <MobileSheetTextInput
+                  label="តម្លៃរាយ"
+                  value={editingRow.draft.unitPrice}
+                  placeholder="ឧ. 10,000៛"
+                  autoFocus={!isNew && editingRow.focusField === 'unitPrice'}
+                  onEnter={() => commitKtRow()}
+                  onChange={(val) => updateRowDraft({ unitPrice: val })}
+                />
+                <MobileSheetTextInput
+                  label="ចំនួន"
+                  value={editingRow.draft.qty}
+                  placeholder="ឧ. 2"
+                  autoFocus={!isNew && editingRow.focusField === 'qty'}
+                  onEnter={() => commitKtRow()}
+                  onChange={(val) => updateRowDraft({ qty: val })}
+                />
+              </div>
+              <div className="oa-mbs-grid-2">
+                <MobileSheetMoneyInput
+                  label="តម្លៃសរុប (រៀល)"
+                  value={editingRow.draft.amountRiel}
+                  currency="៛"
+                  autoFocus={!isNew && editingRow.focusField === 'amountRiel'}
+                  onEnter={() => commitKtRow()}
+                  onChangeRaw={(raw) => updateRowDraft({ amountRiel: raw })}
+                />
+                <MobileSheetMoneyInput
+                  label="តម្លៃសរុប ($)"
+                  allowDecimal
+                  value={editingRow.draft.amountUsd}
+                  currency="$"
+                  autoFocus={!isNew && editingRow.focusField === 'amountUsd'}
+                  onEnter={() => commitKtRow()}
+                  onChangeRaw={(raw) => updateRowDraft({ amountUsd: raw })}
+                />
+              </div>
+              <MobileSheetTextInput
+                label="ផ្សេងៗ"
+                value={editingRow.draft.note}
+                placeholder="សម្គាល់ (បើមាន)..."
+                autoFocus={!isNew && editingRow.focusField === 'note'}
+                onEnter={() => commitKtRow()}
+                onChange={(val) => updateRowDraft({ note: val })}
+              />
+            </MobileBottomSheetEditor>
+          );
+        })()}
+
+        {isMobile && editingRow?.kind === 'kt_expense' && (
+          <MobileBottomSheetEditor
+            isOpen
+            activeKey="kt_expense_summary"
+            title="កែចំណាយបុណ្យកឋិន"
+            icon={<Pencil size={15} strokeWidth={2.2} />}
+            onClose={cancelEditingRow}
+            onSave={() => commitKtRow()}
+          >
+            <MobileSheetTextInput
+              label="បរិយាយ"
+              value={editingRow.draft.expenseNote}
+              autoFocus={editingRow.focusField === 'expenseNote'}
+              onEnter={() => commitKtRow()}
+              onChange={(val) => updateRowDraft({ expenseNote: val })}
+            />
+            {ktExpenseItems.length === 0 && (
+              <div className="oa-mbs-grid-2">
+                <MobileSheetMoneyInput
+                  label="ចំណាយសរុប (រៀល)"
+                  value={editingRow.draft.expenseRiel}
+                  currency="៛"
+                  autoFocus={editingRow.focusField === 'expenseRiel'}
+                  onEnter={() => commitKtRow()}
+                  onChangeRaw={(raw) => updateRowDraft({ expenseRiel: raw })}
+                />
+                <MobileSheetMoneyInput
+                  label="ចំណាយសរុប ($)"
+                  allowDecimal
+                  value={editingRow.draft.expenseUsd}
+                  currency="$"
+                  autoFocus={editingRow.focusField === 'expenseUsd'}
+                  onEnter={() => commitKtRow()}
+                  onChangeRaw={(raw) => updateRowDraft({ expenseUsd: raw })}
+                />
+              </div>
+            )}
+          </MobileBottomSheetEditor>
+        )}
 
         {showAddKtGroupModal &&
           typeof document !== 'undefined' &&
