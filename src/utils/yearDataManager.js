@@ -2,7 +2,8 @@ import { formatBudgetRequestAmount, toKhmerDigits } from './khmerUtils.js';
 import {
   KNY_2026_DONORS_DAY_1,
   KNY_2026_DONORS_DAY_2,
-  KNY_2026_DONORS_DAY_3
+  KNY_2026_DONORS_DAY_3,
+  KNY_2026_EXPENSE_ITEMS
 } from '../data/kny2026Donors.js';
 import {
   KHMER_SOLAR_MONTHS,
@@ -225,7 +226,7 @@ function enrichExcel2026Parity(yearsArchive) {
         if (!bundle.ceremonies._knyPchumBenModelV1) {
           upgradeKnyToPchumBenModel(bundle.ceremonies.khmer_new_year, yr);
         }
-        if (yr === '2026' && !bundle.ceremonies.khmer_new_year._kny2026RealDonorsV1) {
+        if (yr === '2026' && (!bundle.ceremonies.khmer_new_year._kny2026RealDonorsV1 || !bundle.ceremonies.khmer_new_year._kny2026ExpenseItemsV1)) {
           hydrateKny2026RealDonors(bundle.ceremonies.khmer_new_year);
         }
       }
@@ -2103,6 +2104,7 @@ export function buildDefaultKnyYearData(yr, existingKny = null) {
     docMode: 'day_donors',
     daysData,
     belaRows,
+    expenseItems: yearStr === '2026' ? deepClone(KNY_2026_EXPENSE_ITEMS) : [],
     expenseRiel,
     expenseUsd,
     expenseNote
@@ -2160,6 +2162,16 @@ function hydrateKny2026RealDonors(kny) {
     }
   }
 
+  if (!Array.isArray(kny.expenseItems) || kny.expenseItems.length === 0) {
+    kny.expenseItems = deepClone(KNY_2026_EXPENSE_ITEMS);
+    const totR = kny.expenseItems.reduce((s, x) => s + (Number(x.amountRiel) || 0), 0);
+    const totU = Number(
+      kny.expenseItems.reduce((s, x) => s + (Number(x.amountUsd) || 0), 0).toFixed(2)
+    );
+    kny.expenseRiel = totR;
+    kny.expenseUsd = totU;
+  }
+
   if (!kny.lunarDate) {
     kny.lunarDate = 'ថ្ងៃសុក្រ ១កើត ខែពិសាខ ឆ្នាំមមី អដ្ឋស័ក ព.ស.២៥៦៩';
   }
@@ -2167,6 +2179,7 @@ function hydrateKny2026RealDonors(kny) {
     kny.solarDate = 'ខេមវ័ន, ថ្ងៃទី១៧ ខែមេសា ឆ្នាំ២០២៦';
   }
   kny._kny2026RealDonorsV1 = true;
+  kny._kny2026ExpenseItemsV1 = true;
 }
 
 /**
@@ -2324,6 +2337,7 @@ export function sanitizeNewYearCeremonies(ceremonies, yr, { preserveUserDonors =
       kny.docMode = cleanKny.docMode;
       kny.daysData = cleanKny.daysData;
       kny.belaRows = cleanKny.belaRows;
+      kny.expenseItems = [];
       kny.expenseRiel = 0;
       kny.expenseUsd = 0;
       kny.expenseNote = cleanKny.expenseNote;

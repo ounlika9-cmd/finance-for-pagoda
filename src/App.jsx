@@ -472,7 +472,8 @@ export default function App() {
           !syncRes.snapshot.state._purged2027TestArchiveV2;
         const remoteNeedsVoucherDateSync = !syncRes.snapshot.state._vouchersAndEomDatesSyncedV1;
         const remoteNeedsKny2026Donors =
-          !syncRes.snapshot.state.yearsArchive?.['2026']?.ceremonies?.khmer_new_year?._kny2026RealDonorsV1;
+          !syncRes.snapshot.state.yearsArchive?.['2026']?.ceremonies?.khmer_new_year?._kny2026RealDonorsV1 ||
+          !syncRes.snapshot.state.yearsArchive?.['2026']?.ceremonies?.khmer_new_year?._kny2026ExpenseItemsV1;
         const remoteTs = Date.parse(syncRes.snapshot.updatedAt || syncRes.snapshot.state.updatedAt || '') || 0;
         const localTs = Date.parse(appStateRef.current?.updatedAt || '') || 0;
         rememberRemoteSyncCursor(syncRes.snapshot.updatedAt || '');

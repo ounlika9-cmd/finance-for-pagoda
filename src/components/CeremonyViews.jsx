@@ -3522,15 +3522,20 @@ export default function CeremonyViews({
       donors: []
     };
     const belaRows = Array.isArray(kny.belaRows) ? kny.belaRows : fallbackKny.belaRows;
+    const knyExpenseItems = Array.isArray(kny.expenseItems)
+      ? kny.expenseItems
+      : fallbackKny?.expenseItems || [];
     const rawKnyMode = kny.docMode;
     const docMode =
       rawKnyMode === 'bela_summary' || rawKnyMode === 'bela_all'
         ? 'bela_summary'
-        : rawKnyMode === 'announcement_card'
-          ? 'announcement_card'
-          : rawKnyMode === 'year_comparison' || rawKnyMode === 'comparison_24_25'
-            ? 'year_comparison'
-            : 'day_donors';
+        : rawKnyMode === 'expenses'
+          ? 'expenses'
+          : rawKnyMode === 'announcement_card'
+            ? 'announcement_card'
+            : rawKnyMode === 'year_comparison' || rawKnyMode === 'comparison_24_25'
+              ? 'year_comparison'
+              : 'day_donors';
 
     const dayIndex = Math.max(0, dayKeys.indexOf(activeDayKey));
     const currentBelaRow = belaRows[dayIndex] || {
@@ -3595,14 +3600,26 @@ export default function CeremonyViews({
     const grandBelaUsd = Number(
       (belaTotals.kasangUsd + belaTotals.bangsukolUsd + belaTotals.phnomKhsachUsd).toFixed(2)
     );
+    const knyExpenseItemsTotals = knyExpenseItems.reduce(
+      (acc, it) => {
+        acc.riel += Number(it?.amountRiel) || 0;
+        acc.usd = Number((acc.usd + (Number(it?.amountUsd) || 0)).toFixed(2));
+        return acc;
+      },
+      { riel: 0, usd: 0 }
+    );
     const knyExpenseRiel =
-      kny.expenseRiel !== undefined
-        ? Number(kny.expenseRiel) || 0
-        : Number(fallbackKny?.expenseRiel) || 0;
+      knyExpenseItems.length > 0
+        ? knyExpenseItemsTotals.riel
+        : kny.expenseRiel !== undefined
+          ? Number(kny.expenseRiel) || 0
+          : Number(fallbackKny?.expenseRiel) || 0;
     const knyExpenseUsd =
-      kny.expenseUsd !== undefined
-        ? Number(kny.expenseUsd) || 0
-        : Number(fallbackKny?.expenseUsd) || 0;
+      knyExpenseItems.length > 0
+        ? knyExpenseItemsTotals.usd
+        : kny.expenseUsd !== undefined
+          ? Number(kny.expenseUsd) || 0
+          : Number(fallbackKny?.expenseUsd) || 0;
     const knyExpenseNote =
       kny.expenseNote || fallbackKny?.expenseNote || `ដកចំណាយក្នុងរដូវបុណ្យចូលឆ្នាំ ${activeYearKh}`;
     const hasKnyExpense = knyExpenseRiel > 0 || knyExpenseUsd > 0;
@@ -3616,12 +3633,21 @@ export default function CeremonyViews({
         const init = buildDefaultKnyYearData(activeYear, target);
         if (!target.daysData) target.daysData = init.daysData;
         if (!Array.isArray(target.belaRows)) target.belaRows = init.belaRows;
+        if (!Array.isArray(target.expenseItems)) target.expenseItems = init.expenseItems || [];
         if (!target.activeDayKey) target.activeDayKey = init.activeDayKey;
         if (target.expenseRiel === undefined) target.expenseRiel = init.expenseRiel;
         if (target.expenseUsd === undefined) target.expenseUsd = init.expenseUsd;
         if (!target.expenseNote) target.expenseNote = init.expenseNote;
       }
       return target;
+    };
+
+    const syncKnyExpenseItemsToSummary = (targetKny) => {
+      const list = Array.isArray(targetKny.expenseItems) ? targetKny.expenseItems : [];
+      targetKny.expenseRiel = list.reduce((s, x) => s + (Number(x.amountRiel) || 0), 0);
+      targetKny.expenseUsd = Number(
+        list.reduce((s, x) => s + (Number(x.amountUsd) || 0), 0).toFixed(2)
+      );
     };
 
     const syncKnyDayDonorsToBela = (targetKny, targetDayKey) => {
@@ -3694,6 +3720,29 @@ export default function CeremonyViews({
           item.amountUsd = parseLiveCommaNumber(draft.amountUsd, true);
           item.note = draft.note.trim();
           syncKnyDayDonorsToBela(targetKny, activeDayKey);
+        });
+      } else if (kind === 'kny_expense_item') {
+        const cleanDesc = draft.description.trim();
+        const amtR = parseLiveCommaNumber(draft.amountRiel, false);
+        const amtU = parseLiveCommaNumber(draft.amountUsd, true);
+        if (target.isNew && !cleanDesc && !amtR && !amtU) {
+          setEditingRowState(null);
+          return false;
+        }
+        mutateAppState((d) => {
+          const targetKny = ensureMutableKny(d);
+          if (!Array.isArray(targetKny.expenseItems)) targetKny.expenseItems = [];
+          let item = targetKny.expenseItems.find((x) => x.id === id);
+          if (!item && target.isNew) {
+            item = { id, description: '', amountRiel: 0, amountUsd: 0, note: '' };
+            targetKny.expenseItems.push(item);
+          }
+          if (!item) return;
+          item.description = cleanDesc;
+          item.amountRiel = amtR;
+          item.amountUsd = amtU;
+          item.note = draft.note.trim();
+          syncKnyExpenseItemsToSummary(targetKny);
         });
       }
       setEditingRowState(null);
@@ -3834,6 +3883,66 @@ export default function CeremonyViews({
       });
     };
 
+    const startKnyExpenseItemEdit = (item, focusField = 'description') => {
+      if (isDocLocked) return;
+      if (editingRow?.kind === 'kny_expense_item' && editingRow.id === item.id) return;
+      if (editingRow) commitKnyRow(editingRow);
+      setEditingRow({
+        kind: 'kny_expense_item',
+        id: item.id,
+        focusField,
+        draft: {
+          description: item.description || '',
+          amountRiel: item.amountRiel ? String(item.amountRiel) : '',
+          amountUsd: item.amountUsd ? String(item.amountUsd) : '',
+          note: item.note || ''
+        }
+      });
+    };
+
+    const handleQuickAddKnyExpenseItem = () => {
+      if (isDocLocked) return;
+      if (editingRow) commitKnyRow(editingRow);
+      const newId = `kny-exp-${Date.now()}`;
+      if (isMobile) {
+        setEditingRow({
+          kind: 'kny_expense_item',
+          id: newId,
+          isNew: true,
+          focusField: 'description',
+          draft: { description: '', amountRiel: '', amountUsd: '', note: '' }
+        });
+        return;
+      }
+      mutateAppState((d) => {
+        const targetKny = ensureMutableKny(d);
+        if (!Array.isArray(targetKny.expenseItems)) targetKny.expenseItems = [];
+        targetKny.expenseItems.push({
+          id: newId,
+          description: '',
+          amountRiel: 0,
+          amountUsd: 0,
+          note: ''
+        });
+      });
+      setEditingRow({
+        kind: 'kny_expense_item',
+        id: newId,
+        focusField: 'description',
+        draft: { description: '', amountRiel: '', amountUsd: '', note: '' }
+      });
+    };
+
+    const handleDeleteKnyExpenseItem = (id) => {
+      if (isDocLocked) return;
+      if (editingRow?.kind === 'kny_expense_item' && editingRow.id === id) setEditingRow(null);
+      mutateAppState((d) => {
+        const targetKny = ensureMutableKny(d);
+        targetKny.expenseItems = (targetKny.expenseItems || []).filter((x) => x.id !== id);
+        syncKnyExpenseItemsToSummary(targetKny);
+      });
+    };
+
     const handleSubmitKnyDonorBatch = (donorsList = []) => {
       if (isHistoricalLocked || !Array.isArray(donorsList) || donorsList.length === 0) return;
       if (editingRow) commitKnyRow(editingRow);
@@ -3889,9 +3998,12 @@ export default function CeremonyViews({
       });
     };
 
-    const knyOrientation = docMode === 'announcement_card' ? 'portrait' : 'landscape';
+    const knyOrientation =
+      docMode === 'announcement_card' || docMode === 'expenses' ? 'portrait' : 'landscape';
     const KNY_SUMMARY_VALUE = '__KNY_SUMMARY_3DAYS__';
-    const isKnySummaryScope = docMode === 'bela_summary' || docMode === 'year_comparison';
+    const KNY_EXPENSES_VALUE = '__KNY_EXPENSES__';
+    const isKnySummaryScope =
+      docMode === 'bela_summary' || docMode === 'expenses' || docMode === 'year_comparison';
     const totalKnyDonorsCount = allKnyDonors.length;
 
     const switchKnyDocMode = (targetMode) => {
@@ -3917,6 +4029,18 @@ export default function CeremonyViews({
             >
               <span className="oa-edge-btn-icon" aria-hidden="true">📊</span>
               <span className="oa-edge-btn-label">បញ្ជីសង្ខេប</span>
+            </button>
+            <button
+              type="button"
+              className="oa-paper-edge-toggle-btn oa-edge-mode-eom"
+              onClick={(e) => {
+                e.stopPropagation();
+                switchKnyDocMode('expenses');
+              }}
+              title="មើលបញ្ជីចំណាយក្នុងកម្មវិធីបុណ្យចូលឆ្នាំ"
+            >
+              <span className="oa-edge-btn-icon" aria-hidden="true">💸</span>
+              <span className="oa-edge-btn-label">បញ្ជីចំណាយ</span>
             </button>
             <button
               type="button"
@@ -3978,6 +4102,18 @@ export default function CeremonyViews({
             </button>
             <button
               type="button"
+              className="oa-paper-edge-toggle-btn oa-edge-mode-request"
+              onClick={(e) => {
+                e.stopPropagation();
+                switchKnyDocMode('expenses');
+              }}
+              title="មើលបញ្ជីចំណាយក្នុងកម្មវិធីបុណ្យចូលឆ្នាំ"
+            >
+              <span className="oa-edge-btn-icon" aria-hidden="true">💸</span>
+              <span className="oa-edge-btn-label">បញ្ជីចំណាយ</span>
+            </button>
+            <button
+              type="button"
               className="oa-paper-edge-toggle-btn oa-edge-mode-eom"
               onClick={(e) => {
                 e.stopPropagation();
@@ -3987,6 +4123,35 @@ export default function CeremonyViews({
             >
               <span className="oa-edge-btn-icon" aria-hidden="true">📈</span>
               <span className="oa-edge-btn-label">កើន/ថយ</span>
+            </button>
+          </>
+        )}
+
+        {docMode === 'expenses' && (
+          <>
+            <button
+              type="button"
+              className="oa-paper-edge-toggle-btn oa-edge-mode-back"
+              onClick={(e) => {
+                e.stopPropagation();
+                switchKnyDocMode('day_donors');
+              }}
+              title={`ត្រឡប់ទៅបញ្ជីឈ្មោះសប្បុរសជន (${activeDayKey})`}
+            >
+              <span className="oa-edge-btn-icon" aria-hidden="true">↩️</span>
+              <span className="oa-edge-btn-label">ត្រឡប់</span>
+            </button>
+            <button
+              type="button"
+              className="oa-paper-edge-toggle-btn oa-edge-mode-request"
+              onClick={(e) => {
+                e.stopPropagation();
+                switchKnyDocMode('bela_summary');
+              }}
+              title="មើលតារាងសង្ខេបបុណ្យចូលឆ្នាំ ៣ ថ្ងៃ (៣ ផ្នែក)"
+            >
+              <span className="oa-edge-btn-icon" aria-hidden="true">📊</span>
+              <span className="oa-edge-btn-label">បញ្ជីសង្ខេប</span>
             </button>
           </>
         )}
@@ -4028,6 +4193,10 @@ export default function CeremonyViews({
         handleQuickAddKnyBelaRow();
         return;
       }
+      if (docMode === 'expenses') {
+        handleQuickAddKnyExpenseItem();
+        return;
+      }
       if (editingRow) commitKnyRow(editingRow);
       if (docMode !== 'day_donors') {
         switchKnyDocMode('day_donors');
@@ -4054,6 +4223,19 @@ export default function CeremonyViews({
             >
               <span className="oa-edge-btn-plus" aria-hidden="true">+</span>
               <span className="oa-edge-btn-label">សប្បុរសជន</span>
+            </button>
+          ) : docMode === 'expenses' ? (
+            <button
+              type="button"
+              className="oa-paper-edge-toggle-btn oa-edge-mode-add-row"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleQuickAddKnyExpenseItem();
+              }}
+              title="បន្ថែមខ្ទង់ចំណាយថ្មី"
+            >
+              <span className="oa-edge-btn-plus" aria-hidden="true">+</span>
+              <span className="oa-edge-btn-label">បន្ថែមចំណាយ</span>
             </button>
           ) : (
             <button
@@ -4111,14 +4293,22 @@ export default function CeremonyViews({
           tone="royal"
           columns={1}
           menuWidth={310}
-          value={isKnySummaryScope ? KNY_SUMMARY_VALUE : activeDayKey}
-          triggerIcon={isKnySummaryScope ? '📊' : '🌴'}
-          triggerLabel={
-            isKnySummaryScope
-              ? 'បញ្ជីសង្ខេប ៣ ថ្ងៃ'
-              : `${activeDayKey} (${toKhmerDigits((daysData[activeDayKey]?.donors || []).length)})`
+          value={
+            docMode === 'expenses'
+              ? KNY_EXPENSES_VALUE
+              : isKnySummaryScope
+                ? KNY_SUMMARY_VALUE
+                : activeDayKey
           }
-          triggerTitle="ជ្រើសថ្ងៃបុណ្យចូលឆ្នាំខ្មែរ ឬបញ្ជីសង្ខេប ៣ ថ្ងៃ"
+          triggerIcon={docMode === 'expenses' ? '💸' : isKnySummaryScope ? '📊' : '🌴'}
+          triggerLabel={
+            docMode === 'expenses'
+              ? `បញ្ជីចំណាយ (${toKhmerDigits(knyExpenseItems.length)})`
+              : isKnySummaryScope
+                ? 'បញ្ជីសង្ខេប ៣ ថ្ងៃ'
+                : `${activeDayKey} (${toKhmerDigits((daysData[activeDayKey]?.donors || []).length)})`
+          }
+          triggerTitle="ជ្រើសថ្ងៃបុណ្យចូលឆ្នាំខ្មែរ បញ្ជីសង្ខេប ឬបញ្ជីចំណាយ"
           featuredOption={{
             value: KNY_SUMMARY_VALUE,
             icon: '📊',
@@ -4129,21 +4319,35 @@ export default function CeremonyViews({
                 : `${toKhmerDigits(dayKeys.length)} ថ្ងៃ`
           }}
           sectionLabel={`ជ្រើសថ្ងៃបុណ្យចូលឆ្នាំ — ឈ្មោះសប្បុរសជន (${toKhmerDigits(dayKeys.length)} ថ្ងៃ)`}
-          options={dayKeys.map((k) => {
-            const cnt = (daysData[k]?.donors || []).length;
-            return {
-              value: k,
-              label: daysData[k]?.subtitle || k,
-              hasData: cnt > 0,
-              badge: cnt > 0 ? `${toKhmerDigits(cnt)} នាក់` : ''
-            };
-          })}
+          options={[
+            ...dayKeys.map((k) => {
+              const cnt = (daysData[k]?.donors || []).length;
+              return {
+                value: k,
+                label: daysData[k]?.subtitle || k,
+                hasData: cnt > 0,
+                badge: cnt > 0 ? `${toKhmerDigits(cnt)} នាក់` : ''
+              };
+            }),
+            {
+              value: KNY_EXPENSES_VALUE,
+              icon: '💸',
+              label: 'បញ្ជីចំណាយក្នុងកម្មវិធីបុណ្យចូលឆ្នាំ',
+              hasData: knyExpenseItems.length > 0,
+              badge:
+                knyExpenseItems.length > 0
+                  ? `${toKhmerDigits(knyExpenseItems.length)} ខ្ទង់`
+                  : ''
+            }
+          ]}
           onChange={(nextVal) => {
             if (editingRow) commitKnyRow(editingRow);
             mutateAppState((d) => {
               const targetKny = ensureMutableKny(d);
               if (nextVal === KNY_SUMMARY_VALUE) {
                 targetKny.docMode = 'bela_summary';
+              } else if (nextVal === KNY_EXPENSES_VALUE) {
+                targetKny.docMode = 'expenses';
               } else {
                 targetKny.activeDayKey = nextVal;
                 targetKny.docMode = 'day_donors';
@@ -4177,11 +4381,13 @@ export default function CeremonyViews({
     const knyExportTitle =
       docMode === 'bela_summary'
         ? `បញ្ជីបេឡាបច្ច័យបុណ្យចូលឆ្នាំខ្មែរ ទាំង ៣ ផ្នែក ឆ្នាំ${activeYearKh}`
-        : docMode === 'announcement_card'
-          ? `ទឹកប្រាក់ប្រកាសសម្រាប់${activeDayKey} បុណ្យចូលឆ្នាំខ្មែរ ឆ្នាំ${activeYearKh}`
-          : docMode === 'year_comparison'
-            ? `របាយការណ៍ប្រៀបធៀបប្រាក់ចំណូលបុណ្យចូលឆ្នាំប្រពៃណីជាតិខ្មែរ (${knyCompYearAKh}-${knyCompYearBKh})`
-            : `បញ្ជីឈ្មោះសប្បុរសជនបុណ្យចូលឆ្នាំខ្មែរ ${activeDayKey} ឆ្នាំ${activeYearKh}`;
+        : docMode === 'expenses'
+          ? `ប្រាក់ចំណាយក្នុងកម្មវិធីបុណ្យចូលឆ្នាំ ឆ្នាំ${activeYearKh}`
+          : docMode === 'announcement_card'
+            ? `ទឹកប្រាក់ប្រកាសសម្រាប់${activeDayKey} បុណ្យចូលឆ្នាំខ្មែរ ឆ្នាំ${activeYearKh}`
+            : docMode === 'year_comparison'
+              ? `របាយការណ៍ប្រៀបធៀបប្រាក់ចំណូលបុណ្យចូលឆ្នាំប្រពៃណីជាតិខ្មែរ (${knyCompYearAKh}-${knyCompYearBKh})`
+              : `បញ្ជីឈ្មោះសប្បុរសជនបុណ្យចូលឆ្នាំខ្មែរ ${activeDayKey} ឆ្នាំ${activeYearKh}`;
 
     const knyMobileSubModeBar = !isMobile ? null : (
       <div className="oa-m-seg-control" role="tablist" aria-label="ប្ដូរទម្រង់បុណ្យចូលឆ្នាំខ្មែរ">
@@ -4211,7 +4417,20 @@ export default function CeremonyViews({
               }}
             >
               <ClipboardList size={14} strokeWidth={2.2} />
-              <span>សង្ខេប ៣ ថ្ងៃ</span>
+              <span>សង្ខេប</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={docMode === 'expenses'}
+              className={`oa-m-seg-btn ${docMode === 'expenses' ? 'oa-is-active' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                switchKnyDocMode('expenses');
+              }}
+            >
+              <ArrowUpRight size={14} strokeWidth={2.2} />
+              <span>ចំណាយ</span>
             </button>
             <button
               type="button"
@@ -4290,7 +4509,13 @@ export default function CeremonyViews({
           pdfFileName={`${knyExportTitle}.pdf`}
           orientation={knyOrientation}
           headerControls={knyHeaderControls}
-          paperTopBar={docMode === 'year_comparison' ? knyComparisonBar : knyTopSearchBar}
+          paperTopBar={
+            docMode === 'year_comparison'
+              ? knyComparisonBar
+              : docMode === 'expenses' || docMode === 'announcement_card'
+                ? null
+                : knyTopSearchBar
+          }
           paperLeftControl={knyLeftEdgeTabs}
           paperLeftVariant="tabs"
           paperSideControl={knyRightEdgeTabs}
@@ -4671,6 +4896,154 @@ export default function CeremonyViews({
                         )}
                       </>
                     ))}
+                </tbody>
+              </table>
+            </>
+          )}
+
+          {docMode === 'expenses' && (
+            <>
+              <h1 className="oa-a4-doc-title" style={{ marginTop: '2px' }}>
+                ប្រាក់ចំណាយក្នុងកម្មវិធីបុណ្យចូលឆ្នាំ ឆ្នាំ{activeYearKh}
+              </h1>
+
+              <table className="oa-cer-table">
+                <thead>
+                  <tr>
+                    <th rowSpan={2} style={{ width: '48px' }}>ល.រ</th>
+                    <th rowSpan={2}>បរិយាយ</th>
+                    <th colSpan={2} className="oa-col-exp-head">តម្លៃសរុប</th>
+                    <th rowSpan={2} style={{ width: '115px' }}>ផ្សេងៗ</th>
+                  </tr>
+                  <tr>
+                    <th className="oa-col-exp-head" style={{ width: '130px' }}>រៀល</th>
+                    <th className="oa-col-exp-head" style={{ width: '95px' }}>ដុល្លារ $</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {knyExpenseItems.map((it, idx) => {
+                    const isEditing =
+                      !isMobile &&
+                      editingRow?.kind === 'kny_expense_item' &&
+                      editingRow.id === it.id;
+                    const isMobileSelected =
+                      isMobile &&
+                      editingRow?.kind === 'kny_expense_item' &&
+                      editingRow.id === it.id;
+                    if (isEditing) {
+                      return (
+                        <tr
+                          key={it.id}
+                          className="oa-editing-active-row"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <td style={{ textAlign: 'center' }}>{toKhmerDigits(idx + 1)}</td>
+                          <td>
+                            <InlineTextInput
+                              value={editingRow.draft.description}
+                              placeholder="បរិយាយចំណាយ..."
+                              autoFocus={editingRow.focusField === 'description'}
+                              onChange={(val) => updateRowDraft({ description: val })}
+                              onKeyDown={handleKnyKeyDown}
+                            />
+                          </td>
+                          <td>
+                            <InlineCommaInput
+                              value={editingRow.draft.amountRiel}
+                              placeholder="0"
+                              autoFocus={editingRow.focusField === 'amountRiel'}
+                              onChangeRaw={(raw) => updateRowDraft({ amountRiel: raw })}
+                              onKeyDown={handleKnyKeyDown}
+                            />
+                          </td>
+                          <td>
+                            <InlineCommaInput
+                              allowDecimal
+                              value={editingRow.draft.amountUsd}
+                              placeholder="0"
+                              autoFocus={editingRow.focusField === 'amountUsd'}
+                              onChangeRaw={(raw) => updateRowDraft({ amountUsd: raw })}
+                              onKeyDown={handleKnyKeyDown}
+                            />
+                          </td>
+                          <td className="oa-row-action-cell">
+                            <InlineTextInput
+                              value={editingRow.draft.note}
+                              placeholder="ផ្សេងៗ..."
+                              autoFocus={editingRow.focusField === 'note'}
+                              onChange={(val) => updateRowDraft({ note: val })}
+                              onKeyDown={handleKnyKeyDown}
+                            />
+                            {renderRowSaveCancel(
+                              () => commitKnyRow(),
+                              () => handleDeleteKnyExpenseItem(it.id)
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    }
+                    return (
+                      <tr
+                        key={it.id}
+                        className={`${!isDocLocked ? 'oa-editable-data-row' : ''} ${
+                          isMobileSelected ? 'oa-m-row-selected' : ''
+                        }`.trim()}
+                      >
+                        <td style={{ textAlign: 'center' }}>{toKhmerDigits(idx + 1)}</td>
+                        <td
+                          className={!isDocLocked ? 'oa-inline-editable-cell' : ''}
+                          {...getCellTriggerProps(() => startKnyExpenseItemEdit(it, 'description'))}
+                        >
+                          {it.description}
+                        </td>
+                        <td
+                          className={`oa-cer-num oa-col-exp ${!isDocLocked ? 'oa-inline-editable-cell' : ''}`}
+                          style={{ textAlign: 'right' }}
+                          {...getCellTriggerProps(() => startKnyExpenseItemEdit(it, 'amountRiel'))}
+                        >
+                          {it.amountRiel ? formatRiel(it.amountRiel) : ''}
+                        </td>
+                        <td
+                          className={`oa-cer-num oa-col-exp ${!isDocLocked ? 'oa-inline-editable-cell' : ''}`}
+                          style={{ textAlign: 'right' }}
+                          {...getCellTriggerProps(() => startKnyExpenseItemEdit(it, 'amountUsd'))}
+                        >
+                          {it.amountUsd ? formatUsd(it.amountUsd) : ''}
+                        </td>
+                        <td
+                          className={!isDocLocked ? 'oa-inline-editable-cell' : ''}
+                          {...getCellTriggerProps(() => startKnyExpenseItemEdit(it, 'note'))}
+                        >
+                          {it.note}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {knyExpenseItems.length === 0 && (
+                    <tr>
+                      <td colSpan={5} style={{ textAlign: 'center', color: '#6b7280', padding: '14px' }}>
+                        មិនទាន់មានទិន្នន័យចំណាយទេ — ចុច «+ បន្ថែមចំណាយ» ដើម្បីបញ្ចូល
+                      </td>
+                    </tr>
+                  )}
+                  <tr>
+                    <td colSpan={2} style={{ textAlign: 'center', fontWeight: 700 }}>
+                      សរុប
+                    </td>
+                    <td
+                      className="oa-cer-num oa-col-exp-total"
+                      style={{ textAlign: 'right', fontWeight: 700 }}
+                    >
+                      {formatRiel(knyExpenseRiel)}
+                    </td>
+                    <td
+                      className="oa-cer-num oa-col-exp-total"
+                      style={{ textAlign: 'right', fontWeight: 700 }}
+                    >
+                      {knyExpenseUsd > 0 ? formatUsd(knyExpenseUsd) : ''}
+                    </td>
+                    <td />
+                  </tr>
                 </tbody>
               </table>
             </>
@@ -5368,6 +5741,68 @@ export default function CeremonyViews({
             </div>
           </MobileBottomSheetEditor>
         )}
+
+        {isMobile && editingRow?.kind === 'kny_expense_item' && (() => {
+          const isNew = Boolean(editingRow.isNew);
+          const itemIdx = knyExpenseItems.findIndex((x) => x.id === editingRow.id);
+          const prevItem = !isNew && itemIdx > 0 ? knyExpenseItems[itemIdx - 1] : null;
+          const nextItem =
+            !isNew && itemIdx >= 0 && itemIdx < knyExpenseItems.length - 1
+              ? knyExpenseItems[itemIdx + 1]
+              : null;
+          return (
+            <MobileBottomSheetEditor
+              isOpen
+              activeKey={`kny_expense_item_${editingRow.id}`}
+              title={isNew ? 'បន្ថែមចំណាយបុណ្យចូលឆ្នាំ' : 'កែចំណាយបុណ្យចូលឆ្នាំ'}
+              rowBadge={isNew ? 'ជួរថ្មី' : `ល.រ ${toKhmerDigits(itemIdx + 1)}`}
+              icon={<Pencil size={15} strokeWidth={2.2} />}
+              onClose={cancelEditingRow}
+              onSave={() => commitKnyRow()}
+              onPrev={prevItem ? () => startKnyExpenseItemEdit(prevItem, 'description') : null}
+              onNext={nextItem ? () => startKnyExpenseItemEdit(nextItem, 'description') : null}
+              hasPrev={Boolean(prevItem)}
+              hasNext={Boolean(nextItem)}
+              onDelete={!isNew && !isDocLocked ? () => handleDeleteKnyExpenseItem(editingRow.id) : null}
+            >
+              <MobileSheetTextInput
+                label="បរិយាយ"
+                value={editingRow.draft.description}
+                placeholder="ឧ. ទិញសម្ភារៈទទួលទេវតា..."
+                autoFocus={isNew || editingRow.focusField === 'description'}
+                onEnter={() => commitKnyRow()}
+                onChange={(val) => updateRowDraft({ description: val })}
+              />
+              <div className="oa-mbs-grid-2">
+                <MobileSheetMoneyInput
+                  label="តម្លៃ (រៀល)"
+                  value={editingRow.draft.amountRiel}
+                  currency="៛"
+                  autoFocus={!isNew && editingRow.focusField === 'amountRiel'}
+                  onEnter={() => commitKnyRow()}
+                  onChangeRaw={(raw) => updateRowDraft({ amountRiel: raw })}
+                />
+                <MobileSheetMoneyInput
+                  label="តម្លៃ ($)"
+                  allowDecimal
+                  value={editingRow.draft.amountUsd}
+                  currency="$"
+                  autoFocus={!isNew && editingRow.focusField === 'amountUsd'}
+                  onEnter={() => commitKnyRow()}
+                  onChangeRaw={(raw) => updateRowDraft({ amountUsd: raw })}
+                />
+              </div>
+              <MobileSheetTextInput
+                label="ផ្សេងៗ"
+                value={editingRow.draft.note}
+                placeholder="សម្គាល់ (បើមាន)..."
+                autoFocus={!isNew && editingRow.focusField === 'note'}
+                onEnter={() => commitKnyRow()}
+                onChange={(val) => updateRowDraft({ note: val })}
+              />
+            </MobileBottomSheetEditor>
+          );
+        })()}
       </div>
     );
   }

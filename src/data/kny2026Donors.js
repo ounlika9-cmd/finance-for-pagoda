@@ -175,3 +175,16 @@ export const KNY_2026_DONORS_DAY_3 = [
   d('d3', 42, 'ឧ.សិ យិន យៀបរ៉ាទី', 100000),
   d('d3', 43, 'ឧ.សិ ត្រួយ ដានី', 50000)
 ];
+
+/**
+ * Verified Expense Items (ប្រាក់ចំណាយក្នុងកម្មវិធីបុណ្យចូលឆ្នាំ ២០២៦)
+ * Source: សៀវភៅឆេងម៉េង.xlsx -> Sheet5 = 6 items totaling 669,500 ៛
+ */
+export const KNY_2026_EXPENSE_ITEMS = [
+  { id: 'kny2026-exp-1', description: 'ទិញសម្ភារៈទទួលទេវតា', amountRiel: 190000, amountUsd: 0, note: '' },
+  { id: 'kny2026-exp-2', description: 'ទិញផ្កាតុបតែងកន្លែងស្រង់ព្រះ', amountRiel: 205000, amountUsd: 0, note: '' },
+  { id: 'kny2026-exp-3', description: 'ទិញឈូស', amountRiel: 50000, amountUsd: 0, note: '' },
+  { id: 'kny2026-exp-4', description: 'ទិញក្តា', amountRiel: 185000, amountUsd: 0, note: '' },
+  { id: 'kny2026-exp-5', description: 'ប្រេង១កំប៉ុង', amountRiel: 21500, amountUsd: 0, note: '' },
+  { id: 'kny2026-exp-6', description: 'ផ្លែឃ្លោល', amountRiel: 18000, amountUsd: 0, note: '' }
+];
